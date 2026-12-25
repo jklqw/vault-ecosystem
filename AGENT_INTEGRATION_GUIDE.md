@@ -483,3 +483,9 @@ When coordinating all repos, execute in this exact order:
 - [x] **Phase 22 — Material You Dynamic Accents & One UI 7 Now Bar** (`VaultAccentPreset` w/ Android 12+ `dynamicDarkColorScheme`/`dynamicLightColorScheme`, `LiveMediaAndNowBar.kt`, `NowBarPill.kt` w/ animated equalizer & live controls)
 - [x] **Phase 23 — Smart App Categories, Focus/Pomodoro & Hardware Controls** (`AppCategoryEngine.kt` category tabs in `AppDrawerScreen`, `FocusTimerAndHardwareControls.kt`, 3 new Bento gadgets: `FOCUS_TIMER`, `MEDIA_PLAYER`, `QUICK_CONTROLS` — 20 live built-in widgets total)
 - [x] **Phase 24 — One UI Edge Quick Panel, Ambient Glassmorphic Polish & Final Audit** (`EdgeQuickPanel.kt`, volatile RAM clipboard, ambient aura & glassmorphic gradient borders, unit tests & full signature audit)
+
+### Phase 25–28 Ultra V2 Launcher & Samsung My Files Roadmap
+- [x] **Phase 25 — Biometric/Passkey Keystore Auto-Unlock, Screen-Off-Only Lock & Hybrid Dock Fix** (`BiometricPasskeyStore.kt`, `ACTION_SCREEN_OFF`/`ACTION_USER_PRESENT` receiver, auto-activating `HYBRID_DOCK` + `dockVersionNonce` live refresh & long-press unpin)
+- [x] **Phase 26 — Drive-Only Top Bar, Calendar on Bottom Island, Compact Telemetry & Unified Micro Sensors** (removed `OverviewTopAccountBar` from Overview/Phone/Messages/Calendar; replaced Notes with Calendar on Bottom Bar; removed Clock from defaults; compact 1×1 CPU/GPU/RAM/Compass/Gyro + unified 6-sensor `SENSOR_SUITE`)
+- [x] **Phase 27 — Modern Glassmorphic Long-Press Action Sheet & 4-Mode Smart App Drawer** (`ModernAppActionSheet.kt` w/ 4-column vector glass tiles + `SmartAppOrganizer.kt`: Brand Ecosystems, real Huffman Frequency Prefix-Code Tree, 26 A–Z Folders, and Classic Grid)
+- [x] **Phase 28 — Samsung One UI 7 My Files + Real Phone Internal Storage (`/storage/emulated/0`)** (`LocalStorageRepository.kt`, `SamsungMyFilesView.kt`, `FileProvider`, `MANAGE_EXTERNAL_STORAGE`, live StatFs bar & 1-tap `Encrypt → Vault`)

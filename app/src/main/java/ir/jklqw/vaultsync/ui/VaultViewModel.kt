@@ -1339,6 +1339,46 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun importLocalFileToVault(file: java.io.File, targetFolder: String = "/") {
+        if (!manager.isUnlocked) {
+            _state.value = _state.value.copy(errorMessage = "Unlock VaultSync to encrypt files.")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val bytes = file.readBytes()
+                val name = file.name.ifBlank { "file.bin" }
+                val ext = file.extension.lowercase()
+                val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                    ?: "application/octet-stream"
+                val isText = mime.startsWith("text/") || ext in setOf("md", "txt", "csv", "json", "xml")
+                val body = if (isText) {
+                    String(bytes, Charsets.UTF_8)
+                } else {
+                    "base64:" + ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto.toBase64(bytes)
+                }
+                val docType = when (ext) {
+                    "md" -> SyncBoardDocType.MARKDOWN
+                    "csv" -> SyncBoardDocType.SHEET
+                    else -> SyncBoardDocType.DOC
+                }
+                manager.notesRepo.saveSyncBoardDoc(
+                    title = name,
+                    docType = docType,
+                    content = body,
+                    mimeType = mime,
+                    folderPath = DriveFileManagerLogic.normalizePath(targetFolder),
+                    sizeBytes = bytes.size.toLong(),
+                    deviceId = manager.getOrCreateDeviceId()
+                )
+                refreshAllInternal()
+                _state.value = _state.value.copy(statusMessage = "Encrypted «$name» into Vault Drive.")
+            }.onFailure { err ->
+                _state.value = _state.value.copy(errorMessage = "Encrypt failed: ${err.message}")
+            }
+        }
+    }
+
     fun importExternalFile(uri: Uri, folderPath: String = "/") {
         viewModelScope.launch(Dispatchers.IO) {
             _state.value = _state.value.copy(busy = true, errorMessage = null)

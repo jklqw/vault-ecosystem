@@ -3,7 +3,10 @@ package ir.jklqw.vaultsync
 import android.Manifest
 import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -55,6 +58,7 @@ import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherDoubleTapAction
 import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherSwipeDownAction
+import ir.jklqw.vaultsync.core.launcher.AppDrawerViewMode
 import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
 import ir.jklqw.vaultsync.core.launcher.LauncherStyleLogic
 import ir.jklqw.vaultsync.core.launcher.VaultAppWidgetManager
@@ -94,6 +98,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var widgetHostManager: VaultAppWidgetManager
     private val hostedAndroidWidgetsState = mutableStateOf<List<HostedAndroidWidgetInfo>>(emptyList())
     private var pendingAppWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    private val screenLockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> viewModel.onDeviceScreenLocked()
+                Intent.ACTION_USER_PRESENT -> viewModel.onDeviceUserPresent()
+            }
+        }
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -184,6 +196,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         widgetHostManager = VaultAppWidgetManager(this)
         hostedAndroidWidgetsState.value = widgetHostManager.loadHostedWidgets()
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            registerReceiver(screenLockReceiver, filter)
+        }
 
         // Dynamic FLAG_SECURE is managed inside setContent based on VaultLockState
 
@@ -219,12 +238,16 @@ class MainActivity : ComponentActivity() {
 
                 if (showFullScreenLock) {
                     Surface(modifier = Modifier.fillMaxSize(), color = OneUiColors.OledBlack) {
+                        val bioReady = viewModel.hasBiometricPasskeyReady()
                         UnlockVaultScreen(
                             lockState = state.lockState,
                             busy = state.busy,
                             errorMessage = state.errorMessage,
                             onInitialize = viewModel::initializeVault,
                             onUnlock = viewModel::unlockVault,
+                            onBiometricUnlock = if (bioReady) {
+                                { viewModel.authenticateBiometricPasskey(this@MainActivity) }
+                            } else null,
                             onWipe = viewModel::wipeLocalVault
                         )
                     }
@@ -428,6 +451,8 @@ class MainActivity : ComponentActivity() {
                                     onRemoveHomePage = viewModel::removeHomePage,
                                     iconShape = activeIconShape,
                                     onToggleFirewallBypass = viewModel::toggleFirewallAppBypass,
+                                    onToggleDockApp = viewModel::toggleDockAppPackage,
+                                    dockAppPackages = state.serverConfig.dockAppPackages,
                                     onOpenAppInfo = viewModel::openAppInfo,
                                     onOpenAppDrawer = viewModel::openAppDrawer,
                                     onOpenSpotlight = viewModel::openSpotlightSearch,
@@ -485,7 +510,7 @@ class MainActivity : ComponentActivity() {
                                     onRequestDialerRole = { requestSystemRole(RoleManager.ROLE_DIALER) },
                                     onExportVCard = { launchExport("vcf", "vaultsync-contacts.vcf") },
                                     onNotify = viewModel::showStatus,
-                                    topBarTrailing = avatarAction
+                                    topBarTrailing = null
                                 )
                                 PrimarySection.MESSAGES -> MessengerScreen(
                                     state = state,
@@ -521,7 +546,7 @@ class MainActivity : ComponentActivity() {
                                     onAddBookmark = viewModel::addBookmark,
                                     onExportCalendarIcs = { launchExport("ics", "vaultsync-calendar.ics") },
                                     onNotify = viewModel::showStatus,
-                                    topBarTrailing = avatarAction
+                                    topBarTrailing = null
                                 )
                                 PrimarySection.DRIVE -> DriveScreen(
                                     state = state,
@@ -544,7 +569,14 @@ class MainActivity : ComponentActivity() {
                                     onSyncNow = viewModel::syncWithDrive,
                                     onExportBootstrap = { launchExport("bootstrap", "vaultsync-backup.zkcal.json") },
                                     onOpenSettings = viewModel::openSettings,
-                                    topBarTrailing = avatarAction
+                                    onEncryptLocalFileToVault = viewModel::importLocalFileToVault,
+                                    onOpenGalleryTab = { viewModel.selectDriveSubTab(ir.jklqw.vaultsync.ui.navigation.DriveSubTab.GALLERY) },
+                                    onOpenAccountMenu = {
+                                        if (isVaultLocked) quickUnlockReason = "Unlock to manage your Vault account & settings"
+                                        else showAccountMenu = true
+                                    },
+                                    onNotify = viewModel::showStatus,
+                                    topBarTrailing = null
                                 )
                             }
                         }
@@ -716,6 +748,8 @@ class MainActivity : ComponentActivity() {
                             iconShape = activeIconShape,
                             loadAppIcon = viewModel::loadAppIcon,
                             onLaunchDockApp = ::launchAppWithPrivacyGate,
+                            onUnpinDockApp = viewModel::toggleDockAppPackage,
+                            dockVersionNonce = state.dockVersionNonce,
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
 
@@ -731,6 +765,8 @@ class MainActivity : ComponentActivity() {
                                 privacyConfig = state.launcherPrivacy,
                                 notificationBadges = notificationBadges,
                                 iconShape = activeIconShape,
+                                drawerViewMode = AppDrawerViewMode.fromStored(state.serverConfig.drawerViewMode),
+                                onChangeViewMode = { m -> viewModel.setDrawerViewMode(m.name) },
                                 firewallRunning = firewallRunning,
                                 firewallBypassPackages = state.serverConfig.firewallBypassPackages,
                                 loadIcon = viewModel::loadAppIcon,
@@ -782,11 +818,15 @@ class MainActivity : ComponentActivity() {
                         }
 
                         quickUnlockReason?.let { reason ->
+                            val bioReady = viewModel.hasBiometricPasskeyReady()
                             QuickUnlockDialog(
                                 reason = reason,
                                 busy = state.busy,
                                 errorMessage = state.errorMessage,
                                 onUnlock = viewModel::unlockVault,
+                                onBiometricUnlock = if (bioReady) {
+                                    { viewModel.authenticateBiometricPasskey(this@MainActivity) }
+                                } else null,
                                 onDismiss = {
                                     quickUnlockReason = null
                                     pendingSectionAfterUnlock = null
@@ -799,6 +839,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(screenLockReceiver) }
+        super.onDestroy()
     }
 
     override fun onStart() {

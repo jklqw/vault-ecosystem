@@ -32,6 +32,10 @@ import ir.jklqw.vaultsync.core.launcher.SpotlightResult
 import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
 import ir.jklqw.vaultsync.core.launcher.LauncherStyleLogic
 import ir.jklqw.vaultsync.core.launcher.UniversalSearchEngine
+import ir.jklqw.vaultsync.core.drive.LocalFileKind
+import ir.jklqw.vaultsync.core.drive.LocalStorageLogic
+import ir.jklqw.vaultsync.core.launcher.AppDrawerViewMode
+import ir.jklqw.vaultsync.core.launcher.SmartAppOrganizer
 import ir.jklqw.vaultsync.core.launcher.VaultDockMode
 import ir.jklqw.vaultsync.core.launcher.AppCategory
 import ir.jklqw.vaultsync.core.launcher.AppCategoryEngine
@@ -247,8 +251,8 @@ class CoreCodecsTest {
         cfg = cfg.cycleSize(GadgetType.VAULT_STORAGE)
         assertEquals(GadgetSize.WIDE, cfg.gadgets.first { it.type == GadgetType.VAULT_STORAGE }.size)
 
-        cfg = cfg.removeGadget(GadgetType.SYNC_STATUS)
-        assertTrue(cfg.gadgets.none { it.type == GadgetType.SYNC_STATUS })
+        cfg = cfg.removeGadget(GadgetType.SENSOR_SUITE)
+        assertTrue(cfg.gadgets.none { it.type == GadgetType.SENSOR_SUITE })
 
         cfg = cfg.togglePrivacyBlur()
         assertTrue(cfg.privacyBlurEnabled)
@@ -678,5 +682,53 @@ class CoreCodecsTest {
 
         assertEquals(VaultAccentPreset.INDIGO_NEBULA, VaultAccentPreset.fromStored("UNKNOWN"))
         assertEquals(VaultAccentPreset.DYNAMIC_WALLPAPER, VaultAccentPreset.fromStored("DYNAMIC_WALLPAPER"))
+    }
+
+    @Test
+    fun smartAppOrganizerBuildsBrandClustersHuffmanPrefixTreeAnd26AzFolders() {
+        val apps = listOf(
+            LauncherAppEntry("com.google.android.gm", ".Gm", "Gmail", launchCount = 25, lastLaunchedMs = 5000L),
+            LauncherAppEntry("com.google.android.apps.maps", ".Maps", "Maps", launchCount = 12, lastLaunchedMs = 4000L),
+            LauncherAppEntry("com.samsung.android.calendar", ".Cal", "Samsung Cal", launchCount = 6, lastLaunchedMs = 3000L),
+            LauncherAppEntry("org.telegram.messenger", ".Tg", "Telegram", launchCount = 40, lastLaunchedMs = 6000L),
+            LauncherAppEntry("com.whatsapp", ".Wa", "WhatsApp", launchCount = 18, lastLaunchedMs = 4500L),
+            LauncherAppEntry("org.mozilla.firefox", ".Fx", "Firefox", launchCount = 0, lastLaunchedMs = 0L),
+            LauncherAppEntry("com.example.zeta", ".Z", "ZetaTool", launchCount = 0, lastLaunchedMs = 0L)
+        )
+
+        val brands = SmartAppOrganizer.buildEcosystemFolders(apps)
+        assertTrue(brands.any { it.title == "Google" && it.apps.size == 2 })
+        assertTrue(brands.any { it.title == "Samsung" && it.apps.size == 1 })
+        assertTrue(brands.any { it.title == "Meta" && it.apps.size == 1 })
+
+        val huff = SmartAppOrganizer.buildHuffmanLayout(apps)
+        assertEquals(4, huff.topTier.size)
+        // Highest-frequency app (Telegram) gets the shortest Huffman bit-code at the very top!
+        assertEquals("Telegram", huff.topTier.first().app.label)
+        assertTrue(huff.topTier.first().bitCode.length <= huff.midTier.last().bitCode.length)
+        assertTrue(huff.avgCodeLength > 0f)
+
+        val az = SmartAppOrganizer.buildAlphabetFolders(apps)
+        assertTrue(az.any { it.title == "Z" && it.apps.first().label == "ZetaTool" })
+        assertEquals(AppDrawerViewMode.ECOSYSTEMS, AppDrawerViewMode.fromStored("UNKNOWN"))
+        assertEquals(AppDrawerViewMode.HUFFMAN, AppDrawerViewMode.fromStored("HUFFMAN"))
+    }
+
+    @Test
+    fun samsungMyFilesLocalStorageLogicAndCalendarNavDefaultsWorkCleanly() {
+        assertEquals(LocalFileKind.FOLDER, LocalStorageLogic.classifyExtension("DCIM", isDirectory = true))
+        assertEquals(LocalFileKind.IMAGE, LocalStorageLogic.classifyExtension("photo.JPG", isDirectory = false))
+        assertEquals(LocalFileKind.DOCUMENT, LocalStorageLogic.classifyExtension("report.pdf", isDirectory = false))
+        assertEquals(LocalFileKind.APK, LocalStorageLogic.classifyExtension("vaultsync.apk", isDirectory = false))
+        assertTrue(LocalStorageLogic.formatBytes(2_147_483_648L).contains("GB"))
+
+        val crumbs = LocalStorageLogic.buildBreadcrumbs("/storage/emulated/0", "/storage/emulated/0/Download/Vault")
+        assertEquals(listOf("Internal Storage", "Download", "Vault"), crumbs.map { it.label })
+
+        // Calendar is now primary bottom tab with Notes as sub-tab; Clock removed from default dashboard!
+        assertEquals("Calendar", PrimarySection.NOTES.label)
+        assertEquals(ir.jklqw.vaultsync.ui.navigation.NotesSubTab.CALENDAR, VaultNavState().notesTab)
+        assertTrue(OverviewDashboardConfig.defaultConfig().gadgets.none { it.type == GadgetType.CLOCK_CALENDAR })
+        assertTrue(OverviewDashboardConfig.defaultConfig().gadgets.any { it.type == GadgetType.SENSOR_SUITE })
     }
 }

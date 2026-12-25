@@ -28,7 +28,10 @@ import ir.jklqw.vaultsync.core.model.SyncModule
 import ir.jklqw.vaultsync.ui.VaultUiState
 import ir.jklqw.vaultsync.ui.navigation.DriveSubTab
 import ir.jklqw.vaultsync.ui.screens.drive.DriveFileManagerView
+import ir.jklqw.vaultsync.ui.components.OverviewTopAccountBar
 import ir.jklqw.vaultsync.ui.screens.drive.DriveGalleryView
+import ir.jklqw.vaultsync.ui.screens.drive.SamsungMyFilesView
+import java.io.File
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 
 @Composable
@@ -47,51 +50,70 @@ fun DriveScreen(
     onSyncNow: () -> Unit,
     onExportBootstrap: () -> Unit,
     onOpenSettings: () -> Unit,
+    onEncryptLocalFileToVault: (file: File, targetVaultFolder: String) -> Unit = { _, _ -> },
+    onOpenGalleryTab: () -> Unit = {},
+    onOpenAccountMenu: () -> Unit = {},
+    onNotify: (String) -> Unit = {},
     topBarTrailing: @Composable (() -> Unit)? = null
 ) {
     val cfg = state.serverConfig
 
+    val activeProfile = state.accountProfiles.firstOrNull { it.isActive } ?: state.accountProfiles.firstOrNull()
     val header: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Drive",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = OneUiColors.TextPrimary
-                )
-                Text(
-                    text = "${selectedSubTab.label} • ${if (cfg.useLocalMockDrive) "Offline Vault" else cfg.driveBaseUrl}",
-                    fontSize = 12.sp,
-                    color = OneUiColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Top Account Bar shown EXCLUSIVELY in Drive
+            OverviewTopAccountBar(
+                profile = activeProfile,
+                firewallRunning = firewallRunning,
+                busy = state.busy,
+                onOpenAccountMenu = onOpenAccountMenu
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (selectedSubTab == DriveSubTab.FILES) "My Files" else "Drive • ${selectedSubTab.label}",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OneUiColors.TextPrimary
+                    )
+                    Text(
+                        text = if (cfg.useLocalMockDrive) "Local Storage & Offline Encrypted Vault" else "Local Storage & ${cfg.driveBaseUrl}",
+                        fontSize = 11.5.sp,
+                        color = OneUiColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                topBarTrailing?.invoke()
             }
-            topBarTrailing?.invoke()
         }
     }
 
     when (selectedSubTab) {
-        DriveSubTab.FILES -> DriveFileManagerView(
+        DriveSubTab.FILES -> SamsungMyFilesView(
             folders = state.driveFolders,
             files = state.syncBoardDocs,
-            currentPath = state.currentDrivePath,
-            onChangePath = onChangeDrivePath,
+            currentVaultPath = state.currentDrivePath,
+            galleryCount = state.galleryAssets.size,
+            useOfflineMock = cfg.useLocalMockDrive,
+            onChangeVaultPath = onChangeDrivePath,
             onPickUploadFile = onPickUploadFile,
-            onCreateFolder = onCreateFolder,
-            onCreateQuickFile = onCreateQuickFile,
-            onRenameFile = onRenameFile,
-            onMoveFiles = onMoveFiles,
-            onDeleteItems = onDeleteDriveItems,
+            onCreateVaultFolder = onCreateFolder,
+            onCreateQuickVaultFile = onCreateQuickFile,
+            onRenameVaultFile = onRenameFile,
+            onMoveVaultFiles = onMoveFiles,
+            onDeleteVaultItems = onDeleteDriveItems,
             onExportDecryptedFile = onExportDecryptedFile,
-            headerContent = header
+            onEncryptLocalFileToVault = onEncryptLocalFileToVault,
+            onOpenGalleryTab = onOpenGalleryTab,
+            onNotify = onNotify,
+            topBarContent = header
         )
 
         DriveSubTab.GALLERY -> DriveGalleryView(

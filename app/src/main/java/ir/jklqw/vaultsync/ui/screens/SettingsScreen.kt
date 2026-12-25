@@ -134,6 +134,8 @@ fun SettingsScreen(
     var accentPreset by remember(cfg) { mutableStateOf(VaultAccentPreset.fromStored(cfg.accentPreset)) }
     var nowBarEnabled by remember(cfg) { mutableStateOf(cfg.nowBarEnabled) }
     var edgePanelEnabled by remember(cfg) { mutableStateOf(cfg.edgePanelEnabled) }
+    var biometricPasskeyEnabled by remember(cfg) { mutableStateOf(cfg.biometricPasskeyEnabled) }
+    var lockOnlyOnScreenOff by remember(cfg) { mutableStateOf(cfg.lockOnlyOnScreenOff) }
     var showAppRules by remember { mutableStateOf(false) }
 
     val logs by TrafficAuditLog.entries.collectAsState()
@@ -171,7 +173,10 @@ fun SettingsScreen(
         dockAppPackages = cfg.dockAppPackages,
         accentPreset = accentPreset.name,
         nowBarEnabled = nowBarEnabled,
-        edgePanelEnabled = edgePanelEnabled
+        edgePanelEnabled = edgePanelEnabled,
+        biometricPasskeyEnabled = biometricPasskeyEnabled,
+        lockOnlyOnScreenOff = lockOnlyOnScreenOff,
+        drawerViewMode = cfg.drawerViewMode
     )
 
     Column(
@@ -382,6 +387,40 @@ fun SettingsScreen(
                                     onAction = onRequestHomeRole
                                 )
                                 HorizontalDivider(color = OneUiColors.Hairline)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Fingerprint / Passkey Auto-Unlock", color = OneUiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text("Automatically unlock Launcher Vault when phone unlocks via Fingerprint/Passkey", color = OneUiColors.TextSecondary, fontSize = 11.sp)
+                                    }
+                                    Switch(
+                                        checked = biometricPasskeyEnabled,
+                                        onCheckedChange = {
+                                            biometricPasskeyEnabled = it
+                                            onSaveConfig(buildConfig().copy(biometricPasskeyEnabled = it))
+                                        }
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Stay Unlocked Until Screen Locks", color = OneUiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text("Only wipe RAM keys when the phone screen turns off/locks", color = OneUiColors.TextSecondary, fontSize = 11.sp)
+                                    }
+                                    Switch(
+                                        checked = lockOnlyOnScreenOff,
+                                        onCheckedChange = {
+                                            lockOnlyOnScreenOff = it
+                                            onSaveConfig(buildConfig().copy(lockOnlyOnScreenOff = it))
+                                        }
+                                    )
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
