@@ -346,6 +346,9 @@ class VaultManager(private val context: Context) {
     fun loadFavoriteContactIds(): Set<String> = phonePrefsStore.loadFavoriteIds()
     fun saveFavoriteContactIds(ids: Set<String>) = phonePrefsStore.saveFavoriteIds(ids)
 
+    fun loadSpeedDials(): Map<String, String> = phonePrefsStore.loadSpeedDials()
+    fun saveSpeedDials(map: Map<String, String>) = phonePrefsStore.saveSpeedDials(map)
+
     companion object {
         private const val META_SALT = "vault_salt_b64"
         private const val META_VERIFIER = "vault_verifier_env"

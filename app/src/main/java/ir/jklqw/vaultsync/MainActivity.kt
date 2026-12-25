@@ -272,6 +272,8 @@ class MainActivity : ComponentActivity() {
                                     onPlaceCall = viewModel::placeCall,
                                     onMessageNumber = viewModel::jumpToSmsFromPhone,
                                     onToggleFavoriteContact = viewModel::toggleFavoriteContact,
+                                    onAddContact = viewModel::addEncryptedContact,
+                                    onSetSpeedDial = viewModel::setSpeedDial,
                                     onRequestDialerRole = { requestSystemRole(RoleManager.ROLE_DIALER) },
                                     onExportVCard = { launchExport("vcf", "vaultsync-contacts.vcf") },
                                     onNotify = viewModel::showStatus,

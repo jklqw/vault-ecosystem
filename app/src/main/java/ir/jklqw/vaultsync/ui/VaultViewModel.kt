@@ -96,7 +96,8 @@ data class VaultUiState(
     val currentDrivePath: String = "/",
     val recentTransfers: List<DriveTransferRecord> = emptyList(),
     val messagesMeta: MessagesMetaState = MessagesMetaState(),
-    val favoriteContactIds: Set<String> = emptySet()
+    val favoriteContactIds: Set<String> = emptySet(),
+    val speedDials: Map<String, String> = emptyMap()
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -114,7 +115,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             accountProfiles = manager.loadAccountProfiles(),
             dashboardConfig = manager.loadDashboardConfig(),
             messagesMeta = manager.loadMessagesMeta(),
-            favoriteContactIds = manager.loadFavoriteContactIds()
+            favoriteContactIds = manager.loadFavoriteContactIds(),
+            speedDials = manager.loadSpeedDials()
         )
     )
     val state: StateFlow<VaultUiState> = _state.asStateFlow()
@@ -585,6 +587,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             dashboardConfig = manager.loadDashboardConfig(),
             messagesMeta = manager.loadMessagesMeta(),
             favoriteContactIds = manager.loadFavoriteContactIds(),
+            speedDials = manager.loadSpeedDials(),
             messengerThreads = manager.getUnifiedMessengerThreads(),
             galleryAssets = manager.galleryCollector.listEncryptedGallery(),
             memoirEntries = manager.notesRepo.listMemoirEntries(),
@@ -1032,6 +1035,30 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
 
     // --- Phone Favorites & Cross-Module SMS Jump (Phase 6) ---
+
+    fun addEncryptedContact(name: String, phone: String, email: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val saved = manager.contactsCollector.addLocalContact(
+                displayName = name,
+                phone = phone,
+                email = email,
+                deviceId = manager.getOrCreateDeviceId()
+            )
+            refreshAllInternal()
+            _state.value = _state.value.copy(statusMessage = "Saved encrypted contact «${saved.displayName}».")
+        }
+    }
+
+    fun setSpeedDial(digit: String, number: String) {
+        val next = _state.value.speedDials.toMutableMap()
+        val clean = number.trim()
+        if (clean.isEmpty()) next.remove(digit) else next[digit] = clean
+        manager.saveSpeedDials(next)
+        _state.value = _state.value.copy(
+            speedDials = next,
+            statusMessage = if (clean.isEmpty()) "Cleared Speed Dial #$digit" else "Speed Dial #$digit set to $clean"
+        )
+    }
 
     fun toggleFavoriteContact(contactId: String) {
         val cur = _state.value.favoriteContactIds

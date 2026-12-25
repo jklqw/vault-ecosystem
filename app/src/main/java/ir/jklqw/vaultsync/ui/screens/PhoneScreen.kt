@@ -48,18 +48,19 @@ import ir.jklqw.vaultsync.core.model.CallFilterType
 import ir.jklqw.vaultsync.modules.calls.VaultInCallService
 import ir.jklqw.vaultsync.ui.VaultUiState
 import ir.jklqw.vaultsync.ui.navigation.PhoneSubTab
+import ir.jklqw.vaultsync.ui.screens.phone.AddEncryptedContactDialog
 import ir.jklqw.vaultsync.ui.screens.phone.PhoneContactDetailDialog
+import ir.jklqw.vaultsync.ui.screens.phone.PhoneContactsOneUi
 import ir.jklqw.vaultsync.ui.screens.phone.PhoneDetailTarget
-import ir.jklqw.vaultsync.ui.screens.phone.PhoneKeypadView
+import ir.jklqw.vaultsync.ui.screens.phone.PhoneKeypadOneUi
 import ir.jklqw.vaultsync.ui.screens.phone.PhoneSearchIcon
-import ir.jklqw.vaultsync.ui.screens.phone.phoneContactsContent
-import ir.jklqw.vaultsync.ui.screens.phone.phoneFavoritesContent
-import ir.jklqw.vaultsync.ui.screens.phone.phoneRecentsContent
+import ir.jklqw.vaultsync.ui.screens.phone.SpeedDialAssignDialog
+import ir.jklqw.vaultsync.ui.screens.phone.phoneRecentsOneUiContent
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 
 /**
- * Modular Phone & Contacts Coordinator (FossifyOrg/Phone UX):
- * Driven by Bottom Morphing Island (`Recents | Contacts | Favs | Keypad`).
+ * Full Samsung One UI Phone App screen:
+ * Driven by Bottom Morphing Island (`Keypad | Recents | Contacts`).
  */
 @Composable
 fun PhoneScreen(
@@ -68,6 +69,8 @@ fun PhoneScreen(
     onPlaceCall: (String) -> Unit,
     onMessageNumber: (String) -> Unit,
     onToggleFavoriteContact: (String) -> Unit,
+    onAddContact: (name: String, phone: String, email: String) -> Unit,
+    onSetSpeedDial: (digit: String, number: String) -> Unit,
     onRequestDialerRole: () -> Unit,
     onExportVCard: () -> Unit,
     onNotify: (String) -> Unit,
@@ -78,19 +81,24 @@ fun PhoneScreen(
     var query by remember { mutableStateOf("") }
     var dialInput by remember { mutableStateOf("") }
     var callFilter by remember { mutableStateOf(CallFilterType.ALL) }
+    var expandedCallId by remember { mutableStateOf<String?>(null) }
     var detailTarget by remember { mutableStateOf<PhoneDetailTarget?>(null) }
+    var addContactInitialPhone by remember { mutableStateOf<String?>(null) }
+    var speedDialEditDigit by remember { mutableStateOf<String?>(null) }
 
     val activeCall by VaultInCallService.activeCall.collectAsState()
+    val activeProfile = state.accountProfiles.firstOrNull { it.isActive } ?: state.accountProfiles.firstOrNull()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(OneUiColors.OledBlack)
     ) {
+        // Samsung One UI Top Header (Phone title + Search icon + Account Avatar)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -102,36 +110,39 @@ fun PhoneScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(if (searchOpen) OneUiColors.IslandActivePill else OneUiColors.IslandSurface)
-                        .border(1.dp, OneUiColors.IslandBorder, CircleShape)
-                        .clickable {
-                            searchOpen = !searchOpen
-                            if (!searchOpen) query = ""
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    PhoneSearchIcon(color = if (searchOpen) OneUiColors.TextPrimary else OneUiColors.TextSecondary)
+                if (selectedSubTab != PhoneSubTab.KEYPAD) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (searchOpen) OneUiColors.IslandActivePill else OneUiColors.IslandSurface)
+                            .border(1.dp, OneUiColors.IslandBorder, CircleShape)
+                            .clickable {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) query = ""
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        PhoneSearchIcon(color = if (searchOpen) OneUiColors.TextPrimary else OneUiColors.TextSecondary)
+                    }
                 }
                 topBarTrailing?.invoke()
             }
         }
 
+        // Expandable One UI Pill Search Bar
         AnimatedVisibility(
-            visible = searchOpen,
+            visible = searchOpen && selectedSubTab != PhoneSubTab.KEYPAD,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
                     .height(44.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF1C1D20))
+                    .background(OneUiColors.CardElevated)
                     .border(1.dp, OneUiColors.IslandBorder, RoundedCornerShape(22.dp))
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -165,108 +176,115 @@ fun PhoneScreen(
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            activeCall?.let { call ->
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0xFF162B1E),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(call.number, color = OneUiColors.TextPrimary, fontWeight = FontWeight.SemiBold)
-                                Text(call.stateLabel, color = OneUiColors.CallOutgoingGreen, fontSize = 12.sp)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { VaultInCallService.answerActiveCall() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = OneUiColors.CallOutgoingGreen)
-                                ) { Text("Answer") }
-                                Button(
-                                    onClick = { VaultInCallService.hangupActiveCall() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = OneUiColors.CallMissedRed)
-                                ) { Text("End") }
-                            }
-                        }
+        // Live active call banner (always visible across all 3 Phone tabs)
+        activeCall?.let { call ->
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF162B1E),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(call.number, color = OneUiColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                        Text(call.stateLabel, color = OneUiColors.CallOutgoingGreen, fontSize = 12.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { VaultInCallService.answerActiveCall() },
+                            colors = ButtonDefaults.buttonColors(containerColor = OneUiColors.CallOutgoingGreen)
+                        ) { Text("Answer") }
+                        Button(
+                            onClick = { VaultInCallService.hangupActiveCall() },
+                            colors = ButtonDefaults.buttonColors(containerColor = OneUiColors.CallMissedRed)
+                        ) { Text("End") }
                     }
                 }
             }
+        }
 
-            if (showRoleBanner && selectedSubTab == PhoneSubTab.RECENTS && !state.setupReadiness.isDefaultDialer) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = OneUiColors.CardSurface,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                            Text(
-                                text = "Set VaultSync as your default Phone app to automatically encrypt and back up your call history.",
-                                color = OneUiColors.TextPrimary,
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                TextButton(onClick = { showRoleBanner = false }) {
-                                    Text("Not now", color = OneUiColors.TextSecondary)
-                                }
-                                Spacer(Modifier.width(6.dp))
-                                TextButton(onClick = onRequestDialerRole) {
-                                    Text("Turn on", color = OneUiColors.SimBlue, fontWeight = FontWeight.SemiBold)
+        when (selectedSubTab) {
+            PhoneSubTab.KEYPAD -> PhoneKeypadOneUi(
+                dialInput = dialInput,
+                contacts = state.contacts,
+                speedDials = state.speedDials,
+                onDialInputChange = { dialInput = it },
+                onPlaceCall = onPlaceCall,
+                onMessageNumber = onMessageNumber,
+                onOpenAddContact = { phone -> addContactInitialPhone = phone },
+                onOpenSpeedDialAssign = { digit -> speedDialEditDigit = digit }
+            )
+
+            PhoneSubTab.RECENTS -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 112.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (showRoleBanner && !state.setupReadiness.isDefaultDialer) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = OneUiColors.CardSurface,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                                    Text(
+                                        text = "Set VaultSync as your default Phone app to automatically encrypt and back up your call history.",
+                                        color = OneUiColors.TextPrimary,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = { showRoleBanner = false }) {
+                                            Text("Not now", color = OneUiColors.TextSecondary)
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        TextButton(onClick = onRequestDialerRole) {
+                                            Text("Turn on", color = OneUiColors.SimBlue, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            when (selectedSubTab) {
-                PhoneSubTab.RECENTS -> phoneRecentsContent(
-                    calls = state.callList,
-                    contacts = state.contacts,
-                    filter = callFilter,
-                    query = query,
-                    onSelectFilter = { callFilter = it },
-                    onPlaceCall = onPlaceCall,
-                    onOpenDetail = { detailTarget = it }
-                )
-                PhoneSubTab.CONTACTS -> phoneContactsContent(
-                    contacts = state.contacts,
-                    favoriteIds = state.favoriteContactIds,
-                    query = query,
-                    onExportVCard = onExportVCard,
-                    onPlaceCall = onPlaceCall,
-                    onToggleFavorite = onToggleFavoriteContact,
-                    onOpenDetail = { detailTarget = it }
-                )
-                PhoneSubTab.FAVORITES -> phoneFavoritesContent(
-                    contacts = state.contacts,
-                    favoriteIds = state.favoriteContactIds,
-                    onPlaceCall = onPlaceCall,
-                    onMessageNumber = onMessageNumber,
-                    onToggleFavorite = onToggleFavoriteContact,
-                    onOpenDetail = { detailTarget = it }
-                )
-                PhoneSubTab.KEYPAD -> item {
-                    PhoneKeypadView(
-                        dialInput = dialInput,
+                    phoneRecentsOneUiContent(
+                        calls = state.callList,
                         contacts = state.contacts,
-                        onDialInputChange = { dialInput = it },
+                        filter = callFilter,
+                        query = query,
+                        expandedCallId = expandedCallId,
+                        onToggleExpand = { id ->
+                            expandedCallId = if (expandedCallId == id) null else id
+                        },
+                        onSelectFilter = { callFilter = it },
                         onPlaceCall = onPlaceCall,
-                        onMessageNumber = onMessageNumber
+                        onMessageNumber = onMessageNumber,
+                        onOpenDetail = { detailTarget = it },
+                        onCopied = onNotify
                     )
                 }
             }
+
+            PhoneSubTab.CONTACTS -> PhoneContactsOneUi(
+                profile = activeProfile,
+                contacts = state.contacts,
+                favoriteIds = state.favoriteContactIds,
+                query = query,
+                onExportVCard = onExportVCard,
+                onOpenAddContact = { addContactInitialPhone = "" },
+                onPlaceCall = onPlaceCall,
+                onMessageNumber = onMessageNumber,
+                onToggleFavorite = onToggleFavoriteContact,
+                onOpenDetail = { detailTarget = it }
+            )
         }
     }
 
@@ -280,6 +298,23 @@ fun PhoneScreen(
             onMessageNumber = onMessageNumber,
             onToggleFavorite = onToggleFavoriteContact,
             onCopied = onNotify
+        )
+    }
+
+    addContactInitialPhone?.let { initialPhone ->
+        AddEncryptedContactDialog(
+            initialPhone = initialPhone,
+            onDismiss = { addContactInitialPhone = null },
+            onSave = onAddContact
+        )
+    }
+
+    speedDialEditDigit?.let { digit ->
+        SpeedDialAssignDialog(
+            digit = digit,
+            currentNumber = state.speedDials[digit],
+            onDismiss = { speedDialEditDigit = null },
+            onSave = onSetSpeedDial
         )
     }
 }

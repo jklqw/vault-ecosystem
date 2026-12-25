@@ -399,22 +399,6 @@ private fun PhoneSubTabIcon(tab: PhoneSubTab, tint: Color) {
                 }
                 drawPath(arc, tint, style = stroke)
             }
-            PhoneSubTab.FAVORITES -> {
-                val star = Path().apply {
-                    moveTo(w * 0.50f, h * 0.12f)
-                    lineTo(w * 0.61f, h * 0.37f)
-                    lineTo(w * 0.88f, h * 0.40f)
-                    lineTo(w * 0.68f, h * 0.58f)
-                    lineTo(w * 0.74f, h * 0.86f)
-                    lineTo(w * 0.50f, h * 0.72f)
-                    lineTo(w * 0.26f, h * 0.86f)
-                    lineTo(w * 0.32f, h * 0.58f)
-                    lineTo(w * 0.12f, h * 0.40f)
-                    lineTo(w * 0.39f, h * 0.37f)
-                    close()
-                }
-                drawPath(star, tint, style = stroke)
-            }
             PhoneSubTab.KEYPAD -> {
                 val r = 1.5.dp.toPx()
                 listOf(0.24f, 0.50f, 0.76f).forEach { x ->

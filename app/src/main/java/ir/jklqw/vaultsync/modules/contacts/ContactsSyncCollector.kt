@@ -10,6 +10,7 @@ import ir.jklqw.vaultsync.core.storage.EncryptedVaultDb
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
+import java.util.UUID
 
 /**
  * Reads phone contacts (names, phone numbers, emails) from ContactsContract
@@ -96,6 +97,49 @@ class ContactsSyncCollector(
             }
         }
         return count
+    }
+
+
+    fun addLocalContact(
+        displayName: String,
+        phone: String,
+        email: String = "",
+        deviceId: String
+    ): ContactVaultEntry {
+        val cleanName = displayName.trim().ifBlank { phone.trim() }
+        val cleanPhone = phone.trim()
+        val cleanEmail = email.trim()
+        val recordId = "contact_local_${UUID.randomUUID().toString().take(10)}"
+        val now = Instant.now().toString()
+        val phones = JSONArray().apply { if (cleanPhone.isNotEmpty()) put(cleanPhone) }
+        val emails = JSONArray().apply { if (cleanEmail.isNotEmpty()) put(cleanEmail) }
+        val payload = JSONObject()
+            .put("id", recordId)
+            .put("kind", "contact")
+            .put("displayName", cleanName)
+            .put("phones", phones)
+            .put("emails", emails)
+            .put("createdAt", now)
+            .put("updatedAt", now)
+            .put("deletedAt", JSONObject.NULL)
+            .put("rev", 1)
+            .put("deviceId", deviceId)
+
+        val env = crypto.encryptJsonEnvelope(
+            domain = SyncModule.CONTACTS.domain,
+            namespace = SyncModule.CONTACTS.namespace,
+            id = recordId,
+            payload = payload,
+            updatedAt = now
+        )
+        db.putEnvelope(env)
+        return ContactVaultEntry(
+            id = recordId,
+            displayName = cleanName,
+            phones = if (cleanPhone.isNotEmpty()) listOf(cleanPhone) else emptyList(),
+            emails = if (cleanEmail.isNotEmpty()) listOf(cleanEmail) else emptyList(),
+            updatedAt = now
+        )
     }
 
     fun listEncryptedContacts(): List<ContactVaultEntry> {

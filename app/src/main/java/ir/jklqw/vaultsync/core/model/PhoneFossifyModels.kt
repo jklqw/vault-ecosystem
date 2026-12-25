@@ -101,4 +101,21 @@ object PhoneFossifyLogic {
             else -> "${rem}s"
         }
     }
+
+    fun formatDialNumberDisplay(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.length <= 4 || trimmed.any { !it.isDigit() && it != '+' }) return trimmed
+        val digits = trimmed.removePrefix("+")
+        val prefix = if (trimmed.startsWith("+")) "+" else ""
+        return when {
+            digits.length <= 4 -> prefix + digits
+            digits.length <= 7 -> "$prefix${digits.substring(0, 3)}-${digits.substring(3)}"
+            digits.length == 10 -> "$prefix${digits.substring(0, 3)}-${digits.substring(3, 6)}-${digits.substring(6)}"
+            digits.length == 11 -> "$prefix${digits.substring(0, 4)} ${digits.substring(4, 7)} ${digits.substring(7)}"
+            else -> prefix + digits.chunked(3).joinToString(" ")
+        }
+    }
+
+    fun resolveSpeedDial(digit: String, speedDials: Map<String, String>): String? =
+        speedDials[digit]?.trim()?.takeIf { it.isNotEmpty() }
 }
