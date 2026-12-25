@@ -815,5 +815,6 @@ class CoreCodecsTest {
         assertEquals(D2IconGlyph.ARCHIVE, D2IconGlyph.forLocalKind(LocalFileKind.ARCHIVE))
         assertEquals(D2IconGlyph.APK_PACKAGE, D2IconGlyph.forLocalKind(LocalFileKind.APK))
         assertEquals(D2IconGlyph.MARKDOWN, D2IconGlyph.forSyncBoardType(SyncBoardDocType.MARKDOWN))
+        assertEquals(D2IconGlyph.FILE_GENERIC, D2IconGlyph.forSyncBoardType(SyncBoardDocType.IMPORTED_FILE))
     }
 }

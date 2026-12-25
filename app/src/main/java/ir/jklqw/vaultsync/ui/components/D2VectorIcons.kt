@@ -65,6 +65,7 @@ enum class D2IconGlyph {
             SyncBoardDocType.MARKDOWN -> MARKDOWN
             SyncBoardDocType.SHEET -> SPREADSHEET
             SyncBoardDocType.DOC -> DOCUMENT
+            SyncBoardDocType.IMPORTED_FILE -> FILE_GENERIC
         }
     }
 }

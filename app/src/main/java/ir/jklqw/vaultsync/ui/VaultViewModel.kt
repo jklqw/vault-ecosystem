@@ -1360,10 +1360,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     "base64:" + ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto.toBase64(bytes)
                 }
-                val docType = when (ext) {
-                    "md" -> SyncBoardDocType.MARKDOWN
-                    "csv" -> SyncBoardDocType.SHEET
-                    else -> SyncBoardDocType.DOC
+                val docType = when {
+                    ext == "md" || ext == "markdown" -> SyncBoardDocType.MARKDOWN
+                    ext == "csv" || ext == "xlsx" -> SyncBoardDocType.SHEET
+                    isText -> SyncBoardDocType.DOC
+                    else -> SyncBoardDocType.IMPORTED_FILE
                 }
                 manager.notesRepo.saveSyncBoardDocument(
                     title = name,
