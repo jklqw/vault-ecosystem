@@ -185,5 +185,16 @@
                 <action android:name="android.telecom.CallScreeningService" />
             </intent-filter>
         </service>
+
+        <!-- Optional Local-Only Notification Dots Service for Launcher Icons (0 disk, 0 network) -->
+        <service
+            android:name=".core.launcher.VaultNotificationListenerService"
+            android:exported="true"
+            android:label="VaultSync Launcher Badges"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

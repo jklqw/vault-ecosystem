@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -64,7 +63,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherAppsLogic
+import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyConfig
+import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherShortcutEntry
+import ir.jklqw.vaultsync.core.launcher.PackageNotificationBadge
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,18 +87,19 @@ internal fun appFallbackColor(label: String): Color =
     AppFallbackPalette[abs(label.hashCode()) % AppFallbackPalette.size]
 
 /**
- * Full One UI-inspired Android Launcher App Drawer:
- * - Instant search bar (pressing Done/Go launches the top matched app)
- * - Frequently Used row (purely local launch stats, 0 telemetry)
- * - 4 or 5-column app grid with Squircle icons, Work Profile indicator, & Firewall dot
- * - Right-edge interactive A–Z quick scrubber
- * - Long-Press App Context Sheet: Shortcuts, Pin to Home, Firewall Allow/Block, App Info, Uninstall
+ * Full One UI-inspired Android Launcher App Drawer with Privacy Suite:
+ * - Encrypted Hidden Apps tab (visible ONLY when Vault is unlocked; completely invisible when locked)
+ * - Per-App Vault Lock badges (blocks launching locked apps until Vault is unlocked)
+ * - Live VPN Firewall dots & optional local Notification Dots + preview in Long-Press menu
  */
 @Composable
 fun AppDrawerScreen(
     apps: List<LauncherAppEntry>,
     columns: Int,
     pinnedKeys: Set<String>,
+    isVaultLocked: Boolean,
+    privacyConfig: LauncherPrivacyConfig,
+    notificationBadges: Map<String, PackageNotificationBadge>,
     firewallRunning: Boolean,
     firewallBypassPackages: Set<String>,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
@@ -104,6 +107,8 @@ fun AppDrawerScreen(
     onLaunchApp: (LauncherAppEntry) -> Unit,
     onLaunchShortcut: (LauncherShortcutEntry) -> Unit,
     onPinToHome: (LauncherAppEntry) -> Unit,
+    onToggleHideApp: (packageName: String) -> Unit,
+    onToggleLockApp: (packageName: String) -> Unit,
     onToggleFirewallBypass: (packageName: String) -> Unit,
     onOpenAppInfo: (LauncherAppEntry) -> Unit,
     onUninstallApp: (LauncherAppEntry) -> Unit,
@@ -116,25 +121,45 @@ fun AppDrawerScreen(
     val haptic = LocalHapticFeedback.current
 
     var query by remember { mutableStateOf("") }
+    var showHiddenVaultTab by remember { mutableStateOf(false) }
     var scrubbingLetter by remember { mutableStateOf<String?>(null) }
     var contextTarget by remember { mutableStateOf<LauncherAppEntry?>(null) }
 
-    val safeCols = columns.coerceIn(4, 5)
-    val filtered = remember(apps, query) { LauncherAppsLogic.filterApps(apps, query) }
-    val frequent = remember(apps) { LauncherAppsLogic.frequentApps(apps, limit = safeCols) }
-    val grouped = remember(filtered, query) {
-        if (query.isBlank()) LauncherAppsLogic.groupAlphabetically(filtered)
-        else mapOf("Results" to filtered)
-    }
-    val letters = remember(grouped, query) {
-        if (query.isBlank()) grouped.keys.toList() else emptyList()
+    // Automatically exit hidden apps view if vault becomes locked
+    LaunchedEffect(isVaultLocked) {
+        if (isVaultLocked) showHiddenVaultTab = false
     }
 
-    val letterIndexMap = remember(grouped, frequent.isNotEmpty(), query.isBlank()) {
+    val safeCols = columns.coerceIn(4, 5)
+    val hiddenList = remember(apps, privacyConfig) {
+        LauncherPrivacyLogic.hiddenApps(apps, privacyConfig)
+    }
+    val filtered = remember(apps, query, privacyConfig.hiddenPackages, showHiddenVaultTab, isVaultLocked) {
+        if (!isVaultLocked && showHiddenVaultTab) {
+            val q = query.trim()
+            if (q.isEmpty()) hiddenList
+            else hiddenList.filter { it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true) }
+        } else {
+            LauncherAppsLogic.filterApps(apps, query, hiddenPackages = privacyConfig.hiddenPackages)
+        }
+    }
+    val frequent = remember(apps, privacyConfig.hiddenPackages) {
+        LauncherAppsLogic.frequentApps(apps, hiddenPackages = privacyConfig.hiddenPackages, limit = safeCols)
+    }
+    val grouped = remember(filtered, query, showHiddenVaultTab) {
+        if (query.isBlank() && !showHiddenVaultTab) LauncherAppsLogic.groupAlphabetically(filtered)
+        else if (showHiddenVaultTab) mapOf("Hidden in Vault (${filtered.size})" to filtered)
+        else mapOf("Results" to filtered)
+    }
+    val letters = remember(grouped, query, showHiddenVaultTab) {
+        if (query.isBlank() && !showHiddenVaultTab) grouped.keys.toList() else emptyList()
+    }
+
+    val letterIndexMap = remember(grouped, frequent.isNotEmpty(), query.isBlank(), showHiddenVaultTab) {
         val map = LinkedHashMap<String, Int>()
         var idx = 0
-        if (query.isBlank() && frequent.isNotEmpty()) {
-            idx += 2 // frequent header + row
+        if (query.isBlank() && !showHiddenVaultTab && frequent.isNotEmpty()) {
+            idx += 2
         }
         grouped.forEach { (letter, list) ->
             map[letter] = idx
@@ -152,7 +177,7 @@ fun AppDrawerScreen(
             .imePadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar: Search pill + Close button
+            // Top bar: Search pill + optional Hidden Vault toggle + Close button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -173,9 +198,9 @@ fun AppDrawerScreen(
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Search ${apps.size} apps...",
+                                text = if (showHiddenVaultTab) "Search hidden apps..." else "Search ${filtered.size} apps...",
                                 color = OneUiColors.TextSecondary,
-                                fontSize = 14.5.sp
+                                fontSize = 14.sp
                             )
                         }
                         BasicTextField(
@@ -208,6 +233,27 @@ fun AppDrawerScreen(
                     }
                 }
 
+                // Hidden Vault Apps chip — ONLY shown when Vault is UNLOCKED and hidden apps exist
+                if (!isVaultLocked && hiddenList.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(if (showHiddenVaultTab) OneUiColors.AiAccent else OneUiColors.CardSurface)
+                            .border(1.dp, if (showHiddenVaultTab) OneUiColors.AiAccent else OneUiColors.IslandBorder, RoundedCornerShape(22.dp))
+                            .clickable { showHiddenVaultTab = !showHiddenVaultTab }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (showHiddenVaultTab) "All" else "Hidden (${hiddenList.size})",
+                            color = if (showHiddenVaultTab) Color.White else OneUiColors.AiAccent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
                 Box(
                     modifier = Modifier
                         .size(44.dp)
@@ -233,8 +279,7 @@ fun AppDrawerScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Frequently Used row
-                    if (query.isBlank() && frequent.isNotEmpty()) {
+                    if (query.isBlank() && !showHiddenVaultTab && frequent.isNotEmpty()) {
                         item(key = "freq_hdr") {
                             Text(
                                 text = "Frequently Used",
@@ -259,8 +304,12 @@ fun AppDrawerScreen(
                                     frequent.forEach { app ->
                                         AppIconTile(
                                             app = app,
-                                            firewallRunning = firewallRunning,
+                                            firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
                                             isBypassed = app.packageName in firewallBypassPackages,
+                                            isAppLocked = app.packageName in privacyConfig.lockedPackages,
+                                            notificationCount = if (privacyConfig.showNotificationDots) {
+                                                notificationBadges[app.packageName]?.count ?: 0
+                                            } else 0,
                                             loadIcon = loadIcon,
                                             onClick = { onLaunchApp(app) },
                                             onLongClick = {
@@ -296,7 +345,7 @@ fun AppDrawerScreen(
                             item(key = "hdr_$letter") {
                                 Text(
                                     text = letter,
-                                    color = OneUiColors.TextSecondary,
+                                    color = if (showHiddenVaultTab) OneUiColors.AiAccent else OneUiColors.TextSecondary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(start = 8.dp, top = 4.dp)
@@ -311,8 +360,12 @@ fun AppDrawerScreen(
                                         rowApps.forEach { app ->
                                             AppIconTile(
                                                 app = app,
-                                                firewallRunning = firewallRunning,
+                                                firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
                                                 isBypassed = app.packageName in firewallBypassPackages,
+                                                isAppLocked = app.packageName in privacyConfig.lockedPackages,
+                                                notificationCount = if (privacyConfig.showNotificationDots) {
+                                                    notificationBadges[app.packageName]?.count ?: 0
+                                                } else 0,
                                                 loadIcon = loadIcon,
                                                 onClick = { onLaunchApp(app) },
                                                 onLongClick = {
@@ -401,6 +454,10 @@ fun AppDrawerScreen(
         AppContextMenuDialog(
             app = target,
             isPinned = target.componentKey in pinnedKeys,
+            isHidden = target.packageName in privacyConfig.hiddenPackages,
+            isAppLocked = target.packageName in privacyConfig.lockedPackages,
+            isVaultLocked = isVaultLocked,
+            notificationBadge = notificationBadges[target.packageName],
             firewallRunning = firewallRunning,
             isBypassed = target.packageName in firewallBypassPackages,
             loadIcon = loadIcon,
@@ -417,6 +474,13 @@ fun AppDrawerScreen(
             onPinToHome = {
                 contextTarget = null
                 onPinToHome(target)
+            },
+            onToggleHide = {
+                contextTarget = null
+                onToggleHideApp(target.packageName)
+            },
+            onToggleLock = {
+                onToggleLockApp(target.packageName)
             },
             onToggleFirewall = {
                 onToggleFirewallBypass(target.packageName)
@@ -442,6 +506,8 @@ fun AppIconTile(
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    isAppLocked: Boolean = false,
+    notificationCount: Int = 0,
     iconSize: Dp = 52.dp,
     modifier: Modifier = Modifier
 ) {
@@ -481,7 +547,42 @@ fun AppIconTile(
                 }
             }
 
-            // Work profile indicator
+            // Local Notification Badge (top-start)
+            if (notificationCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .clip(CircleShape)
+                        .background(Color(0xFFEF4444))
+                        .border(1.dp, Color.Black, CircleShape)
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (notificationCount > 9) "9+" else notificationCount.toString(),
+                        color = Color.White,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Per-App Vault Lock badge (bottom-start)
+            if (isAppLocked) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1E1B4B))
+                        .border(1.dp, Color(0xFF818CF8), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("L", color = Color(0xFFC7D2FE), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // Work profile indicator (bottom-end)
             if (app.isWorkProfile) {
                 Box(
                     modifier = Modifier
@@ -496,7 +597,7 @@ fun AppIconTile(
                 }
             }
 
-            // Live VPN Firewall dot when firewall is active
+            // Live VPN Firewall dot (top-end)
             if (firewallRunning) {
                 Box(
                     modifier = Modifier
@@ -525,6 +626,10 @@ fun AppIconTile(
 fun AppContextMenuDialog(
     app: LauncherAppEntry,
     isPinned: Boolean,
+    isHidden: Boolean,
+    isAppLocked: Boolean,
+    isVaultLocked: Boolean,
+    notificationBadge: PackageNotificationBadge?,
     firewallRunning: Boolean,
     isBypassed: Boolean,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
@@ -533,6 +638,8 @@ fun AppContextMenuDialog(
     onLaunch: () -> Unit,
     onLaunchShortcut: (LauncherShortcutEntry) -> Unit,
     onPinToHome: () -> Unit,
+    onToggleHide: () -> Unit,
+    onToggleLock: () -> Unit,
     onToggleFirewall: () -> Unit,
     onAppInfo: () -> Unit,
     onUninstall: () -> Unit
@@ -559,7 +666,7 @@ fun AppContextMenuDialog(
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -575,6 +682,32 @@ fun AppContextMenuDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(app.label, color = OneUiColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(app.packageName, color = OneUiColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                if (notificationBadge != null && notificationBadge.count > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF1E2436),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Text(
+                                text = "${notificationBadge.count} active notification(s)",
+                                color = OneUiColors.SimBlue,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (notificationBadge.latestTitle.isNotBlank()) {
+                                Text(
+                                    text = notificationBadge.latestTitle,
+                                    color = OneUiColors.TextPrimary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -596,8 +729,20 @@ fun AppContextMenuDialog(
                     accent = OneUiColors.CallOutgoingGreen,
                     onClick = onPinToHome
                 )
+                if (!isVaultLocked) {
+                    ContextActionRow(
+                        label = if (isHidden) "Unhide from Vault" else "Hide in Vault (Stealth)",
+                        accent = OneUiColors.AiAccent,
+                        onClick = onToggleHide
+                    )
+                    ContextActionRow(
+                        label = if (isAppLocked) "Vault App Lock: ON (Tap to Disable)" else "Require Vault Unlock to Open",
+                        accent = Color(0xFF818CF8),
+                        onClick = onToggleLock
+                    )
+                }
                 ContextActionRow(
-                    label = if (isBypassed) "VPN Firewall: Allowed (Tap to Block)" else "VPN Firewall: Restricted (Tap to Allow)",
+                    label = if (isBypassed) "VPN Firewall: Allowed (Tap to Restrict)" else "VPN Firewall: Restricted (Tap to Allow)",
                     accent = if (isBypassed) OneUiColors.CallOutgoingGreen else Color(0xFFF59E0B),
                     onClick = onToggleFirewall
                 )
@@ -626,9 +771,9 @@ private fun ContextActionRow(
             .clip(RoundedCornerShape(12.dp))
             .background(OneUiColors.CardElevated.copy(alpha = 0.6f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = accent, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
