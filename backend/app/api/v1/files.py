@@ -21,6 +21,10 @@ from app.services.file_validator import (
     validate_magic_header,
     verify_image_structure,
 )
+from app.services.sandbox_home_policy import (
+    is_in_sandbox_home,
+    validate_sandbox_home_filename,
+)
 from app.services.storage_service import (
     apply_directory_permissions,
     apply_file_permissions,
@@ -79,23 +83,42 @@ async def upload_file(
         if folder is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Folder not found")
 
-    try:
-        validated = validate_filename(file.filename or "")
-    except ValueError as exc:
-        # Block before any byte is written to disk; retain evidence for the admin console.
-        await log_event(
-            db,
-            action="UPLOAD_BLOCKED",
-            resource_type="file",
-            user_id=user.id,
-            ip_address=client_ip(request),
-            status="DENIED",
-            details={"filename": (file.filename or "")[:150], "reason": str(exc)},
-            commit=True,
-        )
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    display_name = validated.filename
-    extension = validated.extension
+    in_sandbox_home = await is_in_sandbox_home(db, user.id, folder_id)
+
+    if in_sandbox_home:
+        try:
+            sbx_validated = validate_sandbox_home_filename(file.filename or "")
+        except ValueError as exc:
+            await _block_upload(
+                db,
+                request,
+                user,
+                file.filename or "",
+                str(exc),
+                code=status.HTTP_400_BAD_REQUEST,
+            )
+        display_name = sbx_validated.filename
+        extension = sbx_validated.extension
+        allowed_mimes = None
+    else:
+        try:
+            validated = validate_filename(file.filename or "")
+        except ValueError as exc:
+            # Block before any byte is written to disk; retain evidence for the admin console.
+            await log_event(
+                db,
+                action="UPLOAD_BLOCKED",
+                resource_type="file",
+                user_id=user.id,
+                ip_address=client_ip(request),
+                status="DENIED",
+                details={"filename": (file.filename or "")[:150], "reason": str(exc)},
+                commit=True,
+            )
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        display_name = validated.filename
+        extension = validated.extension
+        allowed_mimes = validated.allowed_mimes
 
     # Physical keys are server-generated UUIDv4 values with no user-controlled
     # name or extension. Loop once more on the astronomically unlikely collision
@@ -116,22 +139,26 @@ async def upload_file(
     digest = hashlib.sha256()
     written = 0
     try:
-        # Read a header first so security inspection can reject bad content
-        # before any significant amount of data is persisted.
-        header = await file.read(4096)
-        await file.seek(0)
-        try:
-            detected_mime = validate_magic_header(header, validated.allowed_mimes, extension)
-        except ValueError as exc:
-            await _block_upload(
-                db,
-                request,
-                user,
-                display_name,
-                str(exc),
-                code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            )
-        del header
+        if allowed_mimes is not None:
+            # Standard Drive folder: enforce magic-byte MIME verification.
+            header = await file.read(4096)
+            await file.seek(0)
+            try:
+                detected_mime = validate_magic_header(header, allowed_mimes, extension)
+            except ValueError as exc:
+                await _block_upload(
+                    db,
+                    request,
+                    user,
+                    display_name,
+                    str(exc),
+                    code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                )
+            del header
+        else:
+            # sandbox_home folder: always store as inert octet-stream so active
+            # code/HTML/JS/SVG can never be rendered or executed on Drive's origin.
+            detected_mime = "application/octet-stream"
         async with aiofiles.open(temporary, "wb") as output:
             while chunk := await file.read(CHUNK_SIZE):
                 written += len(chunk)
@@ -177,7 +204,7 @@ async def upload_file(
         )
         os.replace(temporary, target)
         apply_file_permissions(target)
-        if extension in {"png", "jpg", "jpeg", "webp"}:
+        if not in_sandbox_home and extension in {"png", "jpg", "jpeg", "webp"}:
             try:
                 verify_image_structure(target)
             except ValueError as exc:
@@ -233,9 +260,11 @@ async def download_file(
         ip_address=client_ip(request),
         commit=True,
     )
+    in_sandbox_home = await is_in_sandbox_home(db, record.owner_id, record.folder_id)
+    media_type = "application/octet-stream" if in_sandbox_home else record.detected_mime_type
     return StreamingResponse(
         _iter_file(path),
-        media_type=record.detected_mime_type,
+        media_type=media_type,
         headers=safe_download_headers(record.original_filename),
     )
 

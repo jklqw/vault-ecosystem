@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_folder
+from app.core.sandbox_auth import SandboxContractError
 from app.db.session import get_db
 from app.models import FileRecord, Folder, User
 from app.schemas.file import FileResponse
@@ -114,6 +115,15 @@ async def list_folder_contents(
     return await _contents(db, user, folder.id)
 
 
+def _assert_not_locked_by_sandbox(folder: Folder) -> None:
+    if folder.locked_by_sandbox:
+        raise SandboxContractError(
+            status.HTTP_409_CONFLICT,
+            "locked_by_sandbox",
+            "Folder is bound to an active sandbox and cannot be renamed, moved, or deleted",
+        )
+
+
 @router.patch("/{folder_id}", response_model=FolderResponse)
 async def rename_folder(
     payload: FolderRename,
@@ -122,17 +132,45 @@ async def rename_folder(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Folder:
-    await _assert_unique_sibling_name(db, user, folder.parent_id, payload.name, exclude_id=folder.id)
+    _assert_not_locked_by_sandbox(folder)
+
+    target_name = payload.name if payload.name is not None else folder.name
+    moving = "parent_id" in payload.model_fields_set and payload.parent_id != folder.parent_id
+    target_parent_id = payload.parent_id if moving else folder.parent_id
+
+    if moving and target_parent_id is not None:
+        if target_parent_id == folder.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot move a folder into itself"
+            )
+        parent = await db.scalar(
+            select(Folder).where(Folder.id == target_parent_id, Folder.owner_id == user.id)
+        )
+        if parent is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Destination folder not found"
+            )
+
+    await _assert_unique_sibling_name(
+        db, user, target_parent_id, target_name, exclude_id=folder.id
+    )
     previous = folder.name
-    folder.name = payload.name
+    previous_parent = folder.parent_id
+    folder.name = target_name
+    folder.parent_id = target_parent_id
     await log_event(
         db,
-        action="FOLDER_RENAMED",
+        action="FOLDER_MOVED" if moving else "FOLDER_RENAMED",
         resource_type="folder",
         resource_id=str(folder.id),
         user_id=user.id,
         ip_address=client_ip(request),
-        details={"from": previous, "to": payload.name},
+        details={
+            "from": previous,
+            "to": target_name,
+            "from_parent_id": str(previous_parent) if previous_parent else None,
+            "to_parent_id": str(target_parent_id) if target_parent_id else None,
+        },
     )
     await db.commit()
     await db.refresh(folder)
@@ -146,6 +184,8 @@ async def delete_folder(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    _assert_not_locked_by_sandbox(folder)
+
     # Breadth-first collection of the entire subtree owned by this user.
     all_folder_ids: list[uuid.UUID] = []
     pending = [folder.id]
@@ -155,10 +195,13 @@ async def delete_folder(
         all_folder_ids.extend(batch)
         children = (
             await db.execute(
-                select(Folder.id).where(Folder.owner_id == user.id, Folder.parent_id.in_(batch))
+                select(Folder).where(Folder.owner_id == user.id, Folder.parent_id.in_(batch))
             )
         ).scalars().all()
-        pending.extend([child for child in children if child not in all_folder_ids])
+        for child in children:
+            _assert_not_locked_by_sandbox(child)
+            if child.id not in all_folder_ids:
+                pending.append(child.id)
 
     files = (
         await db.execute(

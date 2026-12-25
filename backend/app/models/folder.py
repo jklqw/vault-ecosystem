@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -12,6 +12,7 @@ class Folder(Base):
     __tablename__ = "folders"
     __table_args__ = (
         Index("ix_folders_owner_parent", "owner_id", "parent_id"),
+        Index("ix_folders_sandbox_id", "sandbox_id"),
         UniqueConstraint("owner_id", "parent_id", "name", name="uq_folder_sibling_name"),
     )
 
@@ -23,6 +24,9 @@ class Folder(Base):
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("folders.id", ondelete="CASCADE"), nullable=True
     )
+    kind: Mapped[str] = mapped_column(String(32), default="standard", nullable=False)
+    sandbox_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    locked_by_sandbox: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False

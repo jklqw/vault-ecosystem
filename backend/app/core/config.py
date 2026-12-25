@@ -41,6 +41,15 @@ class Settings(BaseSettings):
     MAX_FILE_SIZE_BYTES: int = 25 * 1024 * 1024  # 25 MB
     DEFAULT_USER_QUOTA_BYTES: int = 1024 * 1024 * 1024  # 1 GB
 
+    # Hearth / Strata Contract A.1 (sandbox_blobs)
+    DRIVE_SANDBOX_SERVICE_TOKEN: str = ""
+    SANDBOX_BLOB_MAX_BYTES: int = 16 * 1024 * 1024  # 16 MiB hard cap
+    SANDBOX_BLOB_CHECK_MAX_IDS: int = 1000
+
+    # Hearth / Strata Contract A.2 (KeyProvider HKDF-SHA256 master key: 32-byte hex or base64).
+    # Fail-closed (503) when unset/empty.
+    DRIVE_KEY_DERIVATION_MASTER_KEY: str = ""
+
     # CORS
     ALLOWED_ORIGINS: Union[List[str], str] = [
         "http://localhost:5173",
