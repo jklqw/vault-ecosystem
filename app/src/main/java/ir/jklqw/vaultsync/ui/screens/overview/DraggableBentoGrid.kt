@@ -96,7 +96,9 @@ fun DraggableBentoGrid(
     var projectedResizeSize by remember { mutableStateOf<GadgetSize?>(null) }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val cellWidthDp = (maxWidth - gapDp) / 2f
+        val gridMaxWidthDp = maxWidth
+        val gridMaxWidthPx = with(density) { gridMaxWidthDp.toPx() }
+        val cellWidthDp = (gridMaxWidthDp - gapDp) / 2f
         val cellWidthPx = with(density) { cellWidthDp.toPx() }
         val cellHeightPx = with(density) { cellHeightDp.toPx() }
         val gapPx = with(density) { gapDp.toPx() }
@@ -229,7 +231,7 @@ fun DraggableBentoGrid(
                     )
 
                     val finalW = if (isResizing) {
-                        val rawPx = (with(density) { targetW.toPx() } + resizeDx).coerceIn(cellWidthPx * 0.75f, with(density) { maxWidth.toPx() })
+                        val rawPx = (with(density) { targetW.toPx() } + resizeDx).coerceIn(cellWidthPx * 0.75f, gridMaxWidthPx)
                         with(density) { rawPx.toDp() }
                     } else animW
 

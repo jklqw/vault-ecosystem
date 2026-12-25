@@ -329,9 +329,7 @@ class CoreCodecsTest {
         assertEquals(listOf("android", "oss", "selfhost"), WorkspaceLogic.collectBookmarkTags(bmks))
         assertEquals(listOf("b1"), WorkspaceLogic.filterBookmarks(bmks, "oss", "").map { it.id })
 
-        val md = WorkspaceLogic.renderMarkdownPreviewLines("# Title
-- item 1
-**bold**")
+        val md = WorkspaceLogic.renderMarkdownPreviewLines("# Title\n- item 1\n**bold**")
         assertEquals(3, md.size)
         assertTrue(md[0].second)
         assertEquals("• item 1", md[1].first)
