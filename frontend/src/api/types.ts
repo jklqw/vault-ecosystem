@@ -27,6 +27,9 @@ export interface Folder {
   name: string
   owner_id: string
   parent_id: string | null
+  kind?: 'standard' | 'sandbox_home'
+  sandbox_id?: string | null
+  locked_by_sandbox?: boolean
   created_at: string
   updated_at: string
 }

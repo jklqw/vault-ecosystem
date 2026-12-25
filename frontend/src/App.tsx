@@ -5,6 +5,7 @@ import { useAuth } from './context/AuthContext'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { DrivePage } from './pages/DrivePage'
+import { SandboxesPage } from './pages/SandboxesPage'
 import { PublicSharePage } from './pages/PublicSharePage'
 import { AdminDashboardPage } from './pages/AdminDashboardPage'
 
@@ -33,6 +34,14 @@ export function App() {
         element={
           <ProtectedRoute>
             <DrivePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sandboxes"
+        element={
+          <ProtectedRoute>
+            <SandboxesPage />
           </ProtectedRoute>
         }
       />

@@ -7,6 +7,7 @@ import {
   FileText,
   Folder as FolderIcon,
   FolderPlus,
+  Lock,
   MoreHorizontal,
   Pencil,
   Trash2,
@@ -193,21 +194,32 @@ export function FileExplorer({
 
       {!loading && view === 'grid' && (visibleFolders.length > 0 || visibleFiles.length > 0) && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(158px,1fr))] gap-3">
-          {visibleFolders.map((folder) => (
-            <div
-              key={folder.id}
-              onDoubleClick={() => onNavigate(folder.id)}
-              className="group relative flex cursor-pointer flex-col rounded-lg border border-border bg-surface p-4 transition-colors hover:border-brand-500"
-            >
-              <FolderIcon size={22} className="text-brand" fill="currentColor" fillOpacity={0.12} />
-              <p className="mt-4 truncate text-[12.5px] font-medium text-ink-primary" title={folder.name}>{folder.name}</p>
-              <p className="mt-0.5 font-mono text-[10px] text-ink-tertiary">{formatDate(folder.created_at)}</p>
-              <div className="absolute right-2 top-2 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                <button type="button" aria-label="Rename folder" onClick={() => openRename({ kind: 'folder', item: folder })} className="rounded p-1 text-ink-tertiary hover:bg-canvas hover:text-ink-primary"><Pencil size={13} /></button>
-                <button type="button" aria-label="Delete folder" onClick={() => setDeleteTarget({ kind: 'folder', item: folder })} className="rounded p-1 text-ink-tertiary hover:bg-red-50 hover:text-status-danger"><Trash2 size={13} /></button>
+          {visibleFolders.map((folder) => {
+            const isSandboxLocked = folder.kind === 'sandbox_home' || Boolean(folder.locked_by_sandbox)
+            return (
+              <div
+                key={folder.id}
+                onDoubleClick={() => onNavigate(folder.id)}
+                className="group relative flex cursor-pointer flex-col rounded-lg border border-border bg-surface p-4 transition-colors hover:border-brand-500"
+              >
+                <FolderIcon size={22} className="text-brand" fill="currentColor" fillOpacity={0.12} />
+                <p className="mt-4 truncate text-[12.5px] font-medium text-ink-primary" title={folder.name}>{folder.name}</p>
+                {isSandboxLocked ? (
+                  <p className="mt-1 inline-flex items-center gap-1 self-start rounded border border-border bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+                    <Lock size={10} /> Managed by Sandbox
+                  </p>
+                ) : (
+                  <p className="mt-0.5 font-mono text-[10px] text-ink-tertiary">{formatDate(folder.created_at)}</p>
+                )}
+                {!isSandboxLocked && (
+                  <div className="absolute right-2 top-2 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                    <button type="button" aria-label="Rename folder" onClick={() => openRename({ kind: 'folder', item: folder })} className="rounded p-1 text-ink-tertiary hover:bg-canvas hover:text-ink-primary"><Pencil size={13} /></button>
+                    <button type="button" aria-label="Delete folder" onClick={() => setDeleteTarget({ kind: 'folder', item: folder })} className="rounded p-1 text-ink-tertiary hover:bg-red-50 hover:text-status-danger"><Trash2 size={13} /></button>
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            )
+          })}
           {visibleFiles.map((file) => {
             const Icon = kindIcons[fileKind(file)]
             return (
@@ -254,24 +266,34 @@ export function FileExplorer({
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {visibleFolders.map((folder) => (
-                <tr key={folder.id} className="cursor-pointer hover:bg-canvas/60" onDoubleClick={() => onNavigate(folder.id)}>
-                  <td className="px-4 py-2.5">
-                    <span className="flex items-center gap-2.5 text-[12.5px] text-ink-primary">
-                      <FolderIcon size={15} className="text-brand" /> {folder.name}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-[10.5px] text-ink-tertiary">—</td>
-                  <td className="px-4 py-2.5 text-[11.5px] text-ink-secondary">Folder</td>
-                  <td className="px-4 py-2.5 font-mono text-[10.5px] text-ink-tertiary">{formatDate(folder.created_at)}</td>
-                  <td className="px-4 py-2.5">
-                    <span className="flex gap-1">
-                      <button type="button" aria-label="Rename folder" onClick={() => openRename({ kind: 'folder', item: folder })} className="rounded p-1 text-ink-tertiary hover:bg-canvas hover:text-ink-primary"><Pencil size={13} /></button>
-                      <button type="button" aria-label="Delete folder" onClick={() => setDeleteTarget({ kind: 'folder', item: folder })} className="rounded p-1 text-ink-tertiary hover:bg-red-50 hover:text-status-danger"><Trash2 size={13} /></button>
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {visibleFolders.map((folder) => {
+                const isSandboxLocked = folder.kind === 'sandbox_home' || Boolean(folder.locked_by_sandbox)
+                return (
+                  <tr key={folder.id} className="cursor-pointer hover:bg-canvas/60" onDoubleClick={() => onNavigate(folder.id)}>
+                    <td className="px-4 py-2.5">
+                      <span className="flex items-center gap-2.5 text-[12.5px] text-ink-primary">
+                        <FolderIcon size={15} className="text-brand" /> {folder.name}
+                        {isSandboxLocked && (
+                          <span className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+                            <Lock size={10} /> Managed by Sandbox
+                          </span>
+                        )}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-[10.5px] text-ink-tertiary">—</td>
+                    <td className="px-4 py-2.5 text-[11.5px] text-ink-secondary">{isSandboxLocked ? 'Sandbox Home' : 'Folder'}</td>
+                    <td className="px-4 py-2.5 font-mono text-[10.5px] text-ink-tertiary">{formatDate(folder.created_at)}</td>
+                    <td className="px-4 py-2.5">
+                      {!isSandboxLocked && (
+                        <span className="flex gap-1">
+                          <button type="button" aria-label="Rename folder" onClick={() => openRename({ kind: 'folder', item: folder })} className="rounded p-1 text-ink-tertiary hover:bg-canvas hover:text-ink-primary"><Pencil size={13} /></button>
+                          <button type="button" aria-label="Delete folder" onClick={() => setDeleteTarget({ kind: 'folder', item: folder })} className="rounded p-1 text-ink-tertiary hover:bg-red-50 hover:text-status-danger"><Trash2 size={13} /></button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
               {visibleFiles.map((file) => {
                 const Icon = kindIcons[fileKind(file)]
                 return (
