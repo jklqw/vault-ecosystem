@@ -2,6 +2,15 @@ package ir.jklqw.vaultsync
 
 import ir.jklqw.vaultsync.core.model.CalendarVaultEntry
 import ir.jklqw.vaultsync.core.model.ContactVaultEntry
+import ir.jklqw.vaultsync.core.model.GadgetSize
+import ir.jklqw.vaultsync.core.model.GadgetType
+import ir.jklqw.vaultsync.core.model.OverviewDashboardConfig
+import ir.jklqw.vaultsync.core.network.AccountProfileLogic
+import ir.jklqw.vaultsync.core.network.AllowedServerConfig
+import ir.jklqw.vaultsync.ui.navigation.DriveSubTab
+import ir.jklqw.vaultsync.ui.navigation.PhoneSubTab
+import ir.jklqw.vaultsync.ui.navigation.PrimarySection
+import ir.jklqw.vaultsync.ui.navigation.VaultNavState
 import ir.jklqw.vaultsync.firewall.IpPacketParser
 import ir.jklqw.vaultsync.modules.ai.ModelDirectory
 import ir.jklqw.vaultsync.modules.calendar.ICalCodec
@@ -127,5 +136,78 @@ class CoreCodecsTest {
 
         assertTrue(ModelDirectory.isLikelyPhoneNumber("+989121234567"))
         assertTrue(!ModelDirectory.isLikelyPhoneNumber("gemini"))
+    }
+
+    @Test
+    fun morphingNavigationPreservesSubTabsAndHandlesBack() {
+        var nav = VaultNavState()
+        assertTrue(nav.isOverview)
+
+        nav = nav.openSection(PrimarySection.PHONE)
+        assertEquals(PrimarySection.PHONE, nav.activeSection)
+        assertEquals(PhoneSubTab.RECENTS, nav.phoneTab)
+
+        nav = nav.selectPhoneTab(PhoneSubTab.KEYPAD)
+        assertEquals(PhoneSubTab.KEYPAD, nav.phoneTab)
+
+        val (afterBack, consumed) = nav.handleBack()
+        assertTrue(consumed)
+        assertTrue(afterBack.isOverview)
+        assertEquals(PhoneSubTab.KEYPAD, afterBack.phoneTab)
+
+        val (_, secondConsumed) = afterBack.handleBack()
+        assertTrue(!secondConsumed)
+
+        val driveNav = afterBack.selectDriveTab(DriveSubTab.GALLERY)
+        assertEquals(PrimarySection.DRIVE, driveNav.activeSection)
+        assertEquals(DriveSubTab.GALLERY, driveNav.driveTab)
+    }
+
+    @Test
+    fun accountProfileLogicSupportsSwitchingAddingAndFormatting() {
+        assertEquals("PV", AccountProfileLogic.extractInitials("Personal Vault"))
+        assertEquals("Local Offline Vault", AccountProfileLogic.formatEndpointLabel("https://x.io", true))
+        assertEquals("drive.jklqw.ir", AccountProfileLogic.formatEndpointLabel("https://drive.jklqw.ir/api", false))
+
+        val initial = listOf(AccountProfileLogic.defaultProfile(AllowedServerConfig()))
+        val withSecond = AccountProfileLogic.addProfile(
+            existing = initial,
+            displayName = "Home Node",
+            driveBaseUrl = "https://home.example.com",
+            aiBaseUrl = "https://ai.example.com",
+            useLocalMockDrive = false,
+            useLocalMockAi = false
+        )
+        assertEquals(2, withSecond.size)
+        assertEquals("Home Node", withSecond.first { it.isActive }.displayName)
+
+        val switchedBack = AccountProfileLogic.switchActive(withSecond, initial.first().id)
+        assertEquals(initial.first().id, switchedBack.first { it.isActive }.id)
+
+        val afterRemove = AccountProfileLogic.removeProfile(switchedBack, withSecond.last().id)
+        assertEquals(1, afterRemove.size)
+    }
+
+    @Test
+    fun overviewDashboardConfigSupportsEditingAndBentoRowPacking() {
+        var cfg = OverviewDashboardConfig.defaultConfig()
+        assertTrue(cfg.gadgets.isNotEmpty())
+        assertTrue(cfg.availableToAdd().contains(GadgetType.QUICK_NOTE))
+
+        cfg = cfg.addGadget(GadgetType.QUICK_NOTE)
+        assertTrue(cfg.gadgets.any { it.type == GadgetType.QUICK_NOTE })
+
+        cfg = cfg.cycleSize(GadgetType.VAULT_STORAGE)
+        assertEquals(GadgetSize.WIDE, cfg.gadgets.first { it.type == GadgetType.VAULT_STORAGE }.size)
+
+        cfg = cfg.removeGadget(GadgetType.SYNC_STATUS)
+        assertTrue(cfg.gadgets.none { it.type == GadgetType.SYNC_STATUS })
+
+        cfg = cfg.togglePrivacyBlur()
+        assertTrue(cfg.privacyBlurEnabled)
+
+        val rows = OverviewDashboardConfig.packIntoRows(cfg.gadgets)
+        assertTrue(rows.isNotEmpty())
+        assertTrue(rows.all { row -> row.sumOf { it.size.span } <= 2 })
     }
 }

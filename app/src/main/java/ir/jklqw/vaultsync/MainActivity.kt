@@ -224,7 +224,37 @@ class MainActivity : ComponentActivity() {
                                         hideBottomIsland = false
                                         viewModel.openSection(target)
                                     },
-                                    onOpenAccountMenu = { showAccountMenu = true }
+                                    onOpenPhoneTab = { tab ->
+                                        hideBottomIsland = false
+                                        viewModel.selectPhoneSubTab(tab)
+                                    },
+                                    onOpenMessagesTab = { tab ->
+                                        hideBottomIsland = false
+                                        viewModel.selectMessagesSubTab(tab)
+                                    },
+                                    onOpenNotesTab = { tab ->
+                                        hideBottomIsland = false
+                                        viewModel.selectNotesSubTab(tab)
+                                    },
+                                    onOpenDriveTab = { tab ->
+                                        hideBottomIsland = false
+                                        viewModel.selectDriveSubTab(tab)
+                                    },
+                                    onOpenAccountMenu = { showAccountMenu = true },
+                                    onOpenSettings = viewModel::openSettings,
+                                    onSyncNow = viewModel::syncWithDrive,
+                                    onLockVault = viewModel::lockVault,
+                                    onQuickSaveMemoir = { title, body ->
+                                        viewModel.addMemoir(title = title, body = body, mood = "یادداشت سریع")
+                                    },
+                                    onQuickAiPrompt = viewModel::launchQuickAiPromptFromOverview,
+                                    onAddGadget = viewModel::addDashboardGadget,
+                                    onRemoveGadget = viewModel::removeDashboardGadget,
+                                    onCycleGadgetSize = viewModel::cycleDashboardGadgetSize,
+                                    onMoveGadgetUp = viewModel::moveDashboardGadgetUp,
+                                    onMoveGadgetDown = viewModel::moveDashboardGadgetDown,
+                                    onTogglePrivacyBlur = viewModel::toggleDashboardPrivacyBlur,
+                                    onResetDashboard = viewModel::resetDashboardLayout
                                 )
                                 PrimarySection.PHONE -> PhoneScreen(
                                     state = state,

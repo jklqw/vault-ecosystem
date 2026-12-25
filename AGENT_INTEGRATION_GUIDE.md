@@ -380,11 +380,19 @@ Put the resulting Base64 string in **two places**:
 | `modules/gallery/GallerySyncCollector.kt` | `MediaStore` hashing + encryption | Add chunked upload for >1.5 MB videos |
 | `modules/sms/*` & `modules/calls/*` | `ROLE_SMS` + `ROLE_DIALER` default handlers | Extend MMS attachments or call recording encryption |
 | `modules/notes/NotesAndSyncBoardRepo.kt` | `MEMOIR` + `SyncBoard` (Docs/Sheets/MD) + Android SAF import | Match `SyncBoard` web schema if custom fields exist |
-| `ui/components/FloatingIslandBar.kt` | One UI floating island menu (`Phone`, `Messenger`, `Notes`, `Drive`) | Customize icons/tabs |
-| `ui/screens/PhoneScreen.kt` | One UI grouped Call Log, Keypad, Encrypted Contacts | Customize UI |
-| `ui/screens/MessengerScreen.kt` | Unified SMS + isolated AI Chats feed & compose modal | Add voice/file attachments if needed |
-| `ui/screens/NotesScreen.kt` | MEMOIR, SyncBoard, Calendar, Bookmarks | Add rich Markdown/Sheet editor |
-| `ui/screens/DriveScreen.kt` | 9-module sync, Gallery quality picker, EXIF/Wi-Fi/Auto-lock, Per-App Firewall, Bootstrap Export | Add Bootstrap Import button if needed |
+| `ui/navigation/VaultNavigation.kt` | 3-level nav state (`Overview` -> `PrimarySection` -> `SubTab`), pure Kotlin | Add new sub-tabs or deep-link helpers |
+| `ui/components/FloatingIslandBar.kt` | Bottom Morphing Island (vertical spring transition, Home button, swipe-down to Overview, IME auto-hide) | Customize island icons/sub-tabs |
+| `ui/components/TopAccountBar.kt` | Google-style top-right circular Account Avatar with live security ring | Adjust status indicators |
+| `ui/components/AccountMenuDialog.kt` | Google-style Account Switcher & Vault Control Modal (multi-server profiles, quick Sync/Firewall/Lock) | Extend multi-vault management |
+| `core/network/AccountProfileStore.kt` | Multi-vault server profile persistence & `AccountProfileLogic` helpers | Wire separate SQLite DB per vault profile if needed |
+| `core/model/OverviewGadgetModels.kt` | 10 Overview gadgets (`1×1`, `2×1`, `2×2`), Bento 2-column row packer & JSON codec | Add new gadget types |
+| `core/storage/DashboardPrefsStore.kt` | Persistent storage for Overview gadget layout & Privacy Blur mask | Sync dashboard layout via encrypted Drive if desired |
+| `ui/screens/OverviewScreen.kt` | Editable Overview Dashboard with 10 real-data gadgets, Edit Mode, Catalog Dialog & Privacy Mask | Add drag-and-drop or custom widget settings |
+| `ui/screens/SettingsScreen.kt` | Dedicated Settings Hub (Security/Auto-Lock, VPN Firewall & DNS Log, Server/AI Policy, Gallery Privacy, Roles) | Add new app preferences |
+| `ui/screens/PhoneScreen.kt` | One UI grouped Call Log, Keypad (T9), Encrypted Contacts driven by Bottom Island `PhoneSubTab` | Phase 6 Fossify Phone UX polish |
+| `ui/screens/MessengerScreen.kt` | Unified SMS + isolated AI Chats filtered by Bottom Island `MessagesSubTab` (`All | SMS | AI Chat`) | Phase 5 modularization + Fossify Messages UX |
+| `ui/screens/NotesScreen.kt` | MEMOIR, SyncBoard, Calendar, Bookmarks driven by Bottom Island `NotesSubTab` | Phase 7 workspace upgrade |
+| `ui/screens/DriveScreen.kt` | Encrypted Files, Gallery, Sync, and Storage breakdown driven by Bottom Island `DriveSubTab` | Phase 4 full File Manager (folders, breadcrumbs, multi-select) |
 | `modules/gallery/GalleryMediaProcessor.kt` | Native Android Bitmap resize (`ORIGINAL/HIGH/BALANCED/DATA_SAVER`), EXIF/GPS strip & 240px thumbnail | Add Media3 video transcoding (see `ANTIGRAVITY_HANDOFF.md`) |
 | `modules/contacts/VCardCodec.kt` | RFC 6350/vCard 3.0 `.vcf` export/import (Fossify Contacts / DAVx5 compatible) | Add vCard 4.0 photo embedding if needed |
 | `modules/calendar/ICalCodec.kt` | RFC 5545 iCalendar `.ics` export/import (Fossify Calendar / Etar compatible) | Add RRULE full recurrence export if needed |
@@ -420,3 +428,16 @@ When coordinating all repos, execute in this exact order:
   1. Verify **0 outbound packets** in offline mock mode.
   2. Enable **VPN Firewall**, switch to live Drive + AI, run full 9-module sync + send an AI chat message in Messenger -> verify **100% of packets go exclusively to your allowlisted IP(s)** and `TrafficAuditLog` shows `SIGNATURE_OK`.
 - [ ] Cross-device E2EE test: create a Calendar event & Memoir entry on Web (`calendar-vault`) -> Sync -> tap **Sync** on Android -> verify exact plaintext decryption on Android; create an AI chat & SyncBoard doc on Android -> Sync -> verify encrypted blobs appear on Drive with blinded `ai/rec_*.enc` and `sbd/rec_*.enc` filenames.
+
+---
+
+## 7. Android UI Overhaul Progress (8-Phase Plan for Autonomous Agents)
+
+- [x] **Phase 1 — Bottom Morphing Island & 3-Level Navigation** (`VaultNavigation.kt`, `FloatingIslandBar.kt`, `MainActivity.kt`, `VaultViewModel.kt`, all 4 screens wired to sub-tabs)
+- [x] **Phase 2 — Google-Style Account Switcher & Settings Hub** (`AccountProfileStore.kt`, `TopAccountBar.kt`, `AccountMenuDialog.kt`, `SettingsScreen.kt`, Drive cleaned of settings)
+- [x] **Phase 3 — Editable Overview Dashboard & 10 Real-Data Gadgets** (`OverviewGadgetModels.kt`, `DashboardPrefsStore.kt`, `OverviewScreen.kt` with Bento grid, Edit Mode, Gadget Catalog & Privacy Blur)
+- [ ] **Phase 4 — Drive Full File Manager** (folder hierarchy, breadcrumbs, Grid/List toggle, multi-select, file upload/preview)
+- [ ] **Phase 5 — Messages Overhaul (FossifyOrg/Messages patterns)** (modularize `MessengerScreen.kt`, swipe gestures, pin/archive, dual-SIM picker, OTP copy, dedicated AI Chat UX)
+- [ ] **Phase 6 — Phone & Contacts Overhaul (FossifyOrg/Phone patterns)** (modularize `PhoneScreen.kt`, Favorites tab, contact detail sheet, enhanced call grouping)
+- [ ] **Phase 7 — Workspace Hub (Notes, SyncBoard, Calendar, Bookmarks)** (month/agenda Calendar view, richer Markdown preview, pin-to-Overview)
+- [ ] **Phase 8 — Final Polish, Theme Modes (Light/Dark/AMOLED) & Full Audit**

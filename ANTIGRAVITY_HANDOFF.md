@@ -86,3 +86,13 @@ We already implemented pure-Kotlin versions of T9 matching, vCard `.vcf`, iCalen
    - **Static Tracker Scan:** `exodus-standalone` / ClassyShark3xodus -> verify **0 trackers, 0 telemetry SDKs**.
    - **Dynamic Network Audit:** Install **PCAPdroid** (non-root VPN capture) or run `tcpdump` on a test Wi-Fi hotspot -> verify **0 packets** in offline mode, and **100% of packets exclusively to your allowlisted server IP** during Drive sync & AI chat.
    - **Integrity Fault Injection Test:** Flip 1 byte of a blob on the Drive server -> run Sync on Android -> verify client raises `CORRUPT_BLOB` / `MANIFEST_HASH_MISMATCH` and refuses to decrypt or overwrite local data.
+
+---
+
+## UI Overhaul Sync Note (Phases 1–3 Completed)
+- **Completed & Git-committed:**
+  1. Phase 1: Bottom Morphing Island (`FloatingIslandBar.kt`), 3-level `VaultNavState`, IME auto-hide, swipe-down to Overview, and `BackHandler` integration.
+  2. Phase 2: Google-style top-right Account Avatar (`TopAccountBar.kt`), Multi-Server Account Switcher (`AccountMenuDialog.kt` + `AccountProfileStore.kt`), and dedicated `SettingsScreen.kt` (Firewall, DNS Log, Server/AI Policy, Auto-Lock, Gallery Privacy).
+  3. Phase 3: Editable Overview Dashboard (`OverviewScreen.kt`, `OverviewGadgetModels.kt`, `DashboardPrefsStore.kt`) with 10 live gadgets (`Clock & Calendar`, `Vault Storage`, `Resource & Firewall Monitor`, `Gallery Spotlight`, `Sync Status`, `Calls & Messages Pulse`, `Quick Note`, `AI Quick Prompt`, `Security Shield`, `Pinned Bookmarks`), 2-column Bento grid, Edit Mode (`1×1`/`2×1`/`2×2`), Gadget Catalog, and Privacy Blur mask.
+- **Local Verification:** Run `./gradlew assembleDebug testDebugUnitTest` — new unit tests in `CoreCodecsTest.kt` cover `VaultNavState`, `AccountProfileLogic`, and `OverviewDashboardConfig`.
+- **Next Pending UI Phases:** Phase 4 (Drive File Manager), Phase 5 (Messages / `FossifyOrg/Messages` patterns), Phase 6 (Phone / `FossifyOrg/Phone` patterns), Phase 7 (Workspace Hub), Phase 8 (Theme Polish & Audit).

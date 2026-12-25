@@ -27,7 +27,9 @@ import ir.jklqw.vaultsync.core.model.ContactVaultEntry
 import ir.jklqw.vaultsync.core.model.GalleryAssetSummary
 import ir.jklqw.vaultsync.core.model.GalleryQualityPreset
 import ir.jklqw.vaultsync.core.model.InstalledAppRule
+import ir.jklqw.vaultsync.core.model.GadgetType
 import ir.jklqw.vaultsync.core.model.MemoirEntry
+import ir.jklqw.vaultsync.core.model.OverviewDashboardConfig
 import ir.jklqw.vaultsync.core.model.MessengerThreadItem
 import ir.jklqw.vaultsync.core.model.SyncBoardDocType
 import ir.jklqw.vaultsync.core.model.SyncBoardDocument
@@ -82,7 +84,8 @@ data class VaultUiState(
     val pendingSharedBookmarkUrl: String? = null,
     val navState: VaultNavState = VaultNavState(),
     val accountProfiles: List<VaultAccountProfile> = emptyList(),
-    val showSettings: Boolean = false
+    val showSettings: Boolean = false,
+    val dashboardConfig: OverviewDashboardConfig = OverviewDashboardConfig.defaultConfig()
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -97,7 +100,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         VaultUiState(
             lockState = manager.getLockState(),
             serverConfig = manager.loadServerConfig(),
-            accountProfiles = manager.loadAccountProfiles()
+            accountProfiles = manager.loadAccountProfiles(),
+            dashboardConfig = manager.loadDashboardConfig()
         )
     )
     val state: StateFlow<VaultUiState> = _state.asStateFlow()
@@ -259,6 +263,37 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- 3-Level Morphing Island Navigation ---
 
+
+
+    // --- Editable Overview Dashboard Gadgets ---
+
+    private fun updateDashboard(transform: (OverviewDashboardConfig) -> OverviewDashboardConfig) {
+        val next = transform(_state.value.dashboardConfig)
+        manager.saveDashboardConfig(next)
+        _state.value = _state.value.copy(dashboardConfig = next)
+    }
+
+    fun addDashboardGadget(type: GadgetType) = updateDashboard { it.addGadget(type) }
+    fun removeDashboardGadget(type: GadgetType) = updateDashboard { it.removeGadget(type) }
+    fun cycleDashboardGadgetSize(type: GadgetType) = updateDashboard { it.cycleSize(type) }
+    fun moveDashboardGadgetUp(type: GadgetType) = updateDashboard { it.moveUp(type) }
+    fun moveDashboardGadgetDown(type: GadgetType) = updateDashboard { it.moveDown(type) }
+    fun toggleDashboardPrivacyBlur() = updateDashboard { it.togglePrivacyBlur() }
+    fun resetDashboardLayout() = updateDashboard { OverviewDashboardConfig.defaultConfig() }
+
+    fun launchQuickAiPromptFromOverview(prompt: String) {
+        val clean = prompt.trim()
+        if (clean.isEmpty()) return
+        val model = manager.loadServerConfig().aiModelName.ifBlank { "gemini-2.5-flash" }
+        _state.value = _state.value.copy(
+            navState = _state.value.navState.selectMessagesTab(MessagesSubTab.AI_CHAT)
+        )
+        startModelConversation(
+            modelId = model,
+            title = clean.take(28),
+            firstPrompt = clean
+        )
+    }
 
     // --- Account Switcher & Settings Hub ---
 
@@ -487,6 +522,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             lastSync = manager.getLastSyncReport(),
             serverConfig = manager.loadServerConfig(),
             accountProfiles = manager.loadAccountProfiles(),
+            dashboardConfig = manager.loadDashboardConfig(),
             messengerThreads = manager.getUnifiedMessengerThreads(),
             galleryAssets = manager.galleryCollector.listEncryptedGallery(),
             memoirEntries = manager.notesRepo.listMemoirEntries(),

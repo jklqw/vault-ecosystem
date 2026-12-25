@@ -18,6 +18,8 @@ import ir.jklqw.vaultsync.core.network.DriveTransport
 import ir.jklqw.vaultsync.core.network.LocalMockDriveTransport
 import ir.jklqw.vaultsync.core.network.PinnedHttpsDriveTransport
 import ir.jklqw.vaultsync.core.network.ServerConfigStore
+import ir.jklqw.vaultsync.core.model.OverviewDashboardConfig
+import ir.jklqw.vaultsync.core.storage.DashboardPrefsStore
 import ir.jklqw.vaultsync.core.storage.EncryptedVaultDb
 import ir.jklqw.vaultsync.core.storage.VaultBootstrapCodec
 import ir.jklqw.vaultsync.core.sync.DriveSyncEngine
@@ -50,6 +52,7 @@ class VaultManager(private val context: Context) {
     val db = EncryptedVaultDb(context)
     val serverConfigStore = ServerConfigStore(context)
     val accountProfileStore = AccountProfileStore(context)
+    val dashboardPrefsStore = DashboardPrefsStore(context)
 
     private val localMockTransport = LocalMockDriveTransport(context)
     private val pinnedHttpsTransport = PinnedHttpsDriveTransport { serverConfigStore.load() }
@@ -328,6 +331,9 @@ class VaultManager(private val context: Context) {
 
     fun loadAccountProfiles(): List<VaultAccountProfile> = accountProfileStore.load(loadServerConfig())
     fun saveAccountProfiles(profiles: List<VaultAccountProfile>) = accountProfileStore.save(profiles)
+
+    fun loadDashboardConfig(): OverviewDashboardConfig = dashboardPrefsStore.load()
+    fun saveDashboardConfig(cfg: OverviewDashboardConfig) = dashboardPrefsStore.save(cfg)
 
     companion object {
         private const val META_SALT = "vault_salt_b64"
