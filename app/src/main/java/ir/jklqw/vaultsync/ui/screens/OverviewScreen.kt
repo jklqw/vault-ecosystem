@@ -135,6 +135,8 @@ fun OverviewScreen(
     onRemoveHomePage: (pageIndex: Int) -> Unit = {},
     iconShape: LauncherIconShape = LauncherIconShape.SQUIRCLE,
     onToggleFirewallBypass: (packageName: String) -> Unit = {},
+    onToggleDockApp: (packageName: String) -> Unit = {},
+    dockAppPackages: List<String> = emptyList(),
     onOpenAppInfo: (LauncherAppEntry) -> Unit = {},
     onOpenAppDrawer: () -> Unit = {},
     onOpenSpotlight: () -> Unit = {},
@@ -534,6 +536,8 @@ fun OverviewScreen(
                         onAddPage = onAddHomePage,
                         onRemovePage = onRemoveHomePage,
                         onToggleFirewallBypass = onToggleFirewallBypass,
+                        onToggleDockApp = onToggleDockApp,
+                        dockAppPackages = dockAppPackages,
                         onOpenAppInfo = onOpenAppInfo,
                         onOpenAppDrawer = onOpenAppDrawer
                     )

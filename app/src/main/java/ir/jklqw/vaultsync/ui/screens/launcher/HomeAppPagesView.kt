@@ -115,6 +115,8 @@ fun HomeAppPageView(
     onAddPage: () -> Unit,
     onRemovePage: (pageIndex: Int) -> Unit,
     onToggleFirewallBypass: (packageName: String) -> Unit,
+    onToggleDockApp: (packageName: String) -> Unit = {},
+    dockAppPackages: List<String> = emptyList(),
     onOpenAppInfo: (LauncherAppEntry) -> Unit,
     onOpenAppDrawer: () -> Unit
 ) {
@@ -552,51 +554,45 @@ fun HomeAppPageView(
         )
     }
 
-    // Long-Press Pinned App Action Dialog
+    // Ultra-Modern Glassmorphic Action Sheet on Long-Press
     pinActionTarget?.let { pin ->
         val entry = pin.toLauncherEntry()
-        val isBypassed = pin.packageName in firewallBypassPackages
-        AlertDialog(
-            onDismissRequest = { pinActionTarget = null },
-            containerColor = OneUiColors.CardSurface,
-            title = { Text(pin.label, color = OneUiColors.TextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PopupRow("Open App", OneUiColors.TextPrimary) {
-                        pinActionTarget = null
-                        onLaunchApp(entry)
-                    }
-                    PopupRow("Organize / Drag & Merge Icons", OneUiColors.AiAccent) {
-                        pinActionTarget = null
-                        arrangeMode = true
-                    }
-                    if (pageFolders.isNotEmpty()) {
-                        Text("Move into Folder:", color = OneUiColors.TextSecondary, fontSize = 11.5.sp)
-                        pageFolders.forEach { fld ->
-                            PopupRow("→ ${fld.title}", OneUiColors.SimBlue) {
-                                onMovePinToFolder(pageIndex, pin.id, fld.id)
-                                pinActionTarget = null
-                            }
-                        }
-                    }
-                    PopupRow(
-                        if (isBypassed) "Firewall: Allowed (Tap to Restrict)" else "Firewall: Restricted (Tap to Allow)",
-                        if (isBypassed) OneUiColors.CallOutgoingGreen else Color(0xFFF59E0B)
-                    ) {
-                        onToggleFirewallBypass(pin.packageName)
-                    }
-                    PopupRow("App Info", OneUiColors.TextPrimary) {
-                        pinActionTarget = null
-                        onOpenAppInfo(entry)
-                    }
-                    PopupRow("Unpin from Home", OneUiColors.CallMissedRed) {
-                        onRemoveItem(pageIndex, pin.id)
-                        pinActionTarget = null
-                    }
-                }
+        ModernAppActionSheet(
+            app = entry,
+            iconShape = iconShape,
+            isPinnedToHome = true,
+            isInHybridDock = pin.packageName in dockAppPackages,
+            isHidden = pin.packageName in privacyConfig.hiddenPackages,
+            isAppLocked = pin.packageName in privacyConfig.lockedPackages,
+            isVaultLocked = false,
+            isBypassedFirewall = pin.packageName in firewallBypassPackages,
+            notificationBadge = notificationBadges[pin.packageName],
+            availableFolders = pageFolders,
+            showOrganizeAction = true,
+            showUnpinInsteadOfUninstall = true,
+            loadIcon = loadIcon,
+            onDismiss = { pinActionTarget = null },
+            onLaunch = {
+                pinActionTarget = null
+                onLaunchApp(entry)
             },
-            confirmButton = {
-                TextButton(onClick = { pinActionTarget = null }) { Text("Close") }
+            onToggleDock = { onToggleDockApp(pin.packageName) },
+            onToggleFirewall = { onToggleFirewallBypass(pin.packageName) },
+            onStartOrganize = {
+                pinActionTarget = null
+                arrangeMode = true
+            },
+            onMoveToFolder = { fldId ->
+                onMovePinToFolder(pageIndex, pin.id, fldId)
+                pinActionTarget = null
+            },
+            onAppInfo = {
+                pinActionTarget = null
+                onOpenAppInfo(entry)
+            },
+            onPrimaryRemove = {
+                onRemoveItem(pageIndex, pin.id)
+                pinActionTarget = null
             }
         )
     }
