@@ -27,7 +27,11 @@ data class AllowedServerConfig(
     val launcherDualModeLock: Boolean = true,
     val drawerColumns: Int = 4,
     val swipeDownAction: String = "SEARCH",
-    val doubleTapHomeAction: String = "LOCK_VAULT"
+    val doubleTapHomeAction: String = "LOCK_VAULT",
+    val iconShape: String = "SQUIRCLE",
+    val wallpaperScrimAlpha: Float = 0.42f,
+    val dockMode: String = "VAULT_ISLAND",
+    val dockAppPackages: List<String> = emptyList()
 )
 
 class ServerConfigStore(context: Context) {
@@ -73,7 +77,12 @@ class ServerConfigStore(context: Context) {
             launcherDualModeLock = prefs.getBoolean("launcher_dual_mode_lock", true),
             drawerColumns = prefs.getInt("launcher_drawer_cols", 4).coerceIn(4, 5),
             swipeDownAction = prefs.getString("launcher_swipe_down", "SEARCH") ?: "SEARCH",
-            doubleTapHomeAction = prefs.getString("launcher_double_tap", "LOCK_VAULT") ?: "LOCK_VAULT"
+            doubleTapHomeAction = prefs.getString("launcher_double_tap", "LOCK_VAULT") ?: "LOCK_VAULT",
+            iconShape = prefs.getString("launcher_icon_shape", "SQUIRCLE") ?: "SQUIRCLE",
+            wallpaperScrimAlpha = prefs.getFloat("launcher_wallpaper_scrim", 0.42f).coerceIn(0.15f, 0.88f),
+            dockMode = prefs.getString("launcher_dock_mode", "VAULT_ISLAND") ?: "VAULT_ISLAND",
+            dockAppPackages = prefs.getString("launcher_dock_pkgs", "")
+                .orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
         )
     }
 
@@ -103,6 +112,10 @@ class ServerConfigStore(context: Context) {
             .putInt("launcher_drawer_cols", config.drawerColumns.coerceIn(4, 5))
             .putString("launcher_swipe_down", config.swipeDownAction)
             .putString("launcher_double_tap", config.doubleTapHomeAction)
+            .putString("launcher_icon_shape", config.iconShape)
+            .putFloat("launcher_wallpaper_scrim", config.wallpaperScrimAlpha.coerceIn(0.15f, 0.88f))
+            .putString("launcher_dock_mode", config.dockMode)
+            .putString("launcher_dock_pkgs", config.dockAppPackages.joinToString(","))
             .apply()
     }
 }

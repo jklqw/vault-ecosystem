@@ -7,7 +7,10 @@ data class LauncherBackupBundle(
     val dashboard: OverviewDashboardConfig,
     val workspace: LauncherWorkspaceConfig,
     val privacy: LauncherPrivacyConfig,
-    val speedDials: Map<String, String>
+    val speedDials: Map<String, String>,
+    val iconShape: String = "SQUIRCLE",
+    val dockMode: String = "VAULT_ISLAND",
+    val wallpaperScrimAlpha: Float = 0.42f
 )
 
 /**
@@ -30,6 +33,9 @@ object LauncherBackupCodec {
             .put("workspaceJson", bundle.workspace.toJsonString())
             .put("privacyJson", bundle.privacy.toJsonString())
             .put("speedDials", sdObj)
+            .put("iconShape", bundle.iconShape)
+            .put("dockMode", bundle.dockMode)
+            .put("wallpaperScrimAlpha", bundle.wallpaperScrimAlpha.toDouble())
     }
 
     fun decode(obj: JSONObject): LauncherBackupBundle? {
@@ -49,7 +55,10 @@ object LauncherBackupCodec {
             dashboard = dashboard,
             workspace = workspace,
             privacy = privacy,
-            speedDials = speedDials
+            speedDials = speedDials,
+            iconShape = obj.optString("iconShape", "SQUIRCLE"),
+            dockMode = obj.optString("dockMode", "VAULT_ISLAND"),
+            wallpaperScrimAlpha = obj.optDouble("wallpaperScrimAlpha", 0.42).toFloat().coerceIn(0.15f, 0.88f)
         )
     }
 }

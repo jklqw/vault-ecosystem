@@ -63,6 +63,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherAppsLogic
+import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
 import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyConfig
 import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherShortcutEntry
@@ -100,6 +101,7 @@ fun AppDrawerScreen(
     isVaultLocked: Boolean,
     privacyConfig: LauncherPrivacyConfig,
     notificationBadges: Map<String, PackageNotificationBadge>,
+    iconShape: LauncherIconShape = LauncherIconShape.SQUIRCLE,
     firewallRunning: Boolean,
     firewallBypassPackages: Set<String>,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
@@ -107,6 +109,8 @@ fun AppDrawerScreen(
     onLaunchApp: (LauncherAppEntry) -> Unit,
     onLaunchShortcut: (LauncherShortcutEntry) -> Unit,
     onPinToHome: (LauncherAppEntry) -> Unit,
+    onToggleDockApp: (packageName: String) -> Unit = {},
+    dockAppPackages: List<String> = emptyList(),
     onToggleHideApp: (packageName: String) -> Unit,
     onToggleLockApp: (packageName: String) -> Unit,
     onToggleFirewallBypass: (packageName: String) -> Unit,
@@ -310,6 +314,7 @@ fun AppDrawerScreen(
                                             notificationCount = if (privacyConfig.showNotificationDots) {
                                                 notificationBadges[app.packageName]?.count ?: 0
                                             } else 0,
+                                            iconShape = iconShape,
                                             loadIcon = loadIcon,
                                             onClick = { onLaunchApp(app) },
                                             onLongClick = {
@@ -366,6 +371,7 @@ fun AppDrawerScreen(
                                                 notificationCount = if (privacyConfig.showNotificationDots) {
                                                     notificationBadges[app.packageName]?.count ?: 0
                                                 } else 0,
+                                                iconShape = iconShape,
                                                 loadIcon = loadIcon,
                                                 onClick = { onLaunchApp(app) },
                                                 onLongClick = {
@@ -471,9 +477,13 @@ fun AppDrawerScreen(
                 contextTarget = null
                 onLaunchShortcut(sc)
             },
+            isInDock = target.packageName in dockAppPackages,
             onPinToHome = {
                 contextTarget = null
                 onPinToHome(target)
+            },
+            onToggleDock = {
+                onToggleDockApp(target.packageName)
             },
             onToggleHide = {
                 contextTarget = null
@@ -508,6 +518,7 @@ fun AppIconTile(
     onLongClick: () -> Unit,
     isAppLocked: Boolean = false,
     notificationCount: Int = 0,
+    iconShape: LauncherIconShape = LauncherIconShape.SQUIRCLE,
     iconSize: Dp = 52.dp,
     modifier: Modifier = Modifier
 ) {
@@ -515,6 +526,7 @@ fun AppIconTile(
         value = withContext(Dispatchers.IO) { loadIcon(app) }
     }
     val fallbackBg = remember(app.label) { appFallbackColor(app.label) }
+    val shape = remember(iconShape) { iconShape.toComposeShape() }
     val initial = remember(app.label) { app.label.trim().firstOrNull()?.uppercase() ?: "?" }
 
     Column(
@@ -533,13 +545,13 @@ fun AppIconTile(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(shape)
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(shape)
                         .background(fallbackBg.copy(alpha = 0.28f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -626,6 +638,7 @@ fun AppIconTile(
 fun AppContextMenuDialog(
     app: LauncherAppEntry,
     isPinned: Boolean,
+    isInDock: Boolean = false,
     isHidden: Boolean,
     isAppLocked: Boolean,
     isVaultLocked: Boolean,
@@ -638,6 +651,7 @@ fun AppContextMenuDialog(
     onLaunch: () -> Unit,
     onLaunchShortcut: (LauncherShortcutEntry) -> Unit,
     onPinToHome: () -> Unit,
+    onToggleDock: () -> Unit = {},
     onToggleHide: () -> Unit,
     onToggleLock: () -> Unit,
     onToggleFirewall: () -> Unit,
@@ -728,6 +742,11 @@ fun AppContextMenuDialog(
                     label = if (isPinned) "Pin Another Copy to Home" else "Pin to Home Screen",
                     accent = OneUiColors.CallOutgoingGreen,
                     onClick = onPinToHome
+                )
+                ContextActionRow(
+                    label = if (isInDock) "Remove from Bottom Hybrid Dock" else "Pin to Bottom Hybrid Dock",
+                    accent = OneUiColors.SimBlue,
+                    onClick = onToggleDock
                 )
                 if (!isVaultLocked) {
                     ContextActionRow(

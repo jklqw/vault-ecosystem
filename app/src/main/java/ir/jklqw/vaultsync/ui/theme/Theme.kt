@@ -118,13 +118,19 @@ object OneUiColors {
 @Composable
 fun VaultSyncTheme(
     themeMode: VaultThemeMode = VaultThemeMode.AMOLED,
+    wallpaperScrimAlpha: Float = 0.42f,
     content: @Composable () -> Unit
 ) {
+    val scrim = wallpaperScrimAlpha.coerceIn(0.15f, 0.88f)
     val palette = when (themeMode) {
         VaultThemeMode.AMOLED -> AmoledPalette
         VaultThemeMode.DARK -> DarkSlatePalette
         VaultThemeMode.LIGHT -> LightPalette
-        VaultThemeMode.WALLPAPER -> WallpaperGlassPalette
+        VaultThemeMode.WALLPAPER -> WallpaperGlassPalette.copy(
+            background = Color.Black.copy(alpha = scrim),
+            cardSurface = Color(0xFF14151B).copy(alpha = (scrim + 0.34f).coerceIn(0.55f, 0.94f)),
+            cardElevated = Color(0xFF1F222C).copy(alpha = (scrim + 0.42f).coerceIn(0.62f, 0.96f))
+        )
     }
     OneUiColors.apply(palette)
 

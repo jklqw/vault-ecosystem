@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
+import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
 import ir.jklqw.vaultsync.core.launcher.SpotlightResult
 import ir.jklqw.vaultsync.core.launcher.UniversalSearchEngine
 import ir.jklqw.vaultsync.ui.VaultUiState
@@ -72,6 +73,7 @@ fun LauncherSearchSheet(
     state: VaultUiState,
     isVaultLocked: Boolean,
     hiddenPackages: Set<String>,
+    iconShape: LauncherIconShape = LauncherIconShape.SQUIRCLE,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
     onLaunchApp: (LauncherAppEntry) -> Unit,
     onCallNumber: (String) -> Unit,
@@ -273,6 +275,7 @@ fun LauncherSearchSheet(
                     items(results, key = { it.key }) { item ->
                         SpotlightRowCard(
                             item = item,
+                            iconShape = iconShape,
                             loadIcon = loadIcon,
                             onClick = { triggerResult(item) },
                             onMessageContact = { phone ->
@@ -290,6 +293,7 @@ fun LauncherSearchSheet(
 @Composable
 private fun SpotlightRowCard(
     item: SpotlightResult,
+    iconShape: LauncherIconShape,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
     onClick: () -> Unit,
     onMessageContact: (String) -> Unit
@@ -341,7 +345,7 @@ private fun SpotlightRowCard(
                             bitmap = bmp!!,
                             contentDescription = item.app.label,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                            modifier = Modifier.size(38.dp).clip(iconShape.toComposeShape())
                         )
                     } else {
                         BadgeBox(item.app.label.take(1).uppercase(), appFallbackColor(item.app.label))

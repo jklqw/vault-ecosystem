@@ -459,6 +459,40 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun movePinToHomeFolder(pageIndex: Int, pinId: String, folderId: String) =
         updateWorkspace { HomeWorkspaceLogic.movePinIntoFolder(it, pageIndex, pinId, folderId) }
 
+
+    fun reorderHomeItems(pageIndex: Int, fromItemId: String, toItemId: String) =
+        updateWorkspace { HomeWorkspaceLogic.reorderItems(it, pageIndex, fromItemId, toItemId) }
+
+    fun mergePinsToHomeFolder(pageIndex: Int, draggedPinId: String, targetPinId: String) {
+        updateWorkspace { HomeWorkspaceLogic.mergePinsIntoNewFolder(it, pageIndex, draggedPinId, targetPinId) }
+        _state.value = _state.value.copy(statusMessage = "Created App Folder.")
+    }
+
+    fun renameHomePage(pageIndex: Int, newTitle: String) =
+        updateWorkspace { HomeWorkspaceLogic.renamePage(it, pageIndex, newTitle) }
+
+    fun moveHomePage(fromIndex: Int, toIndex: Int) =
+        updateWorkspace { HomeWorkspaceLogic.movePage(it, fromIndex, toIndex) }
+
+    fun toggleDockAppPackage(packageName: String) {
+        val cfg = manager.loadServerConfig()
+        val cur = cfg.dockAppPackages.toMutableList()
+        val added = if (packageName in cur) {
+            cur.remove(packageName)
+            false
+        } else {
+            if (cur.size >= 4) cur.removeAt(0)
+            cur.add(packageName)
+            true
+        }
+        val updated = cfg.copy(dockAppPackages = cur)
+        manager.saveServerConfig(updated)
+        _state.value = _state.value.copy(
+            serverConfig = updated,
+            statusMessage = if (added) "Pinned app to Hybrid Dock." else "Removed app from Hybrid Dock."
+        )
+    }
+
     fun addHomePage() {
         updateWorkspace { HomeWorkspaceLogic.addPage(it) }
         _state.value = _state.value.copy(statusMessage = "Added new Home App page.")

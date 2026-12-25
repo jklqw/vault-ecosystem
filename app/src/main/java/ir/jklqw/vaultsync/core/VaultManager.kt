@@ -380,11 +380,15 @@ class VaultManager(private val context: Context) {
         runCatching {
             val now = java.time.Instant.now().toString()
             val payload = LauncherBackupCodec.encode(
+                val sc = loadServerConfig()
                 LauncherBackupBundle(
                     dashboard = loadDashboardConfig(),
                     workspace = loadLauncherWorkspace(),
                     privacy = loadLauncherPrivacy(),
-                    speedDials = loadSpeedDials()
+                    speedDials = loadSpeedDials(),
+                    iconShape = sc.iconShape,
+                    dockMode = sc.dockMode,
+                    wallpaperScrimAlpha = sc.wallpaperScrimAlpha
                 )
             )
                 .put("createdAt", now)
@@ -413,6 +417,14 @@ class VaultManager(private val context: Context) {
             launcherWorkspaceStore.save(bundle.workspace)
             launcherPrivacyStore.save(bundle.privacy)
             phonePrefsStore.saveSpeedDials(bundle.speedDials)
+            val curCfg = loadServerConfig()
+            serverConfigStore.save(
+                curCfg.copy(
+                    iconShape = bundle.iconShape,
+                    dockMode = bundle.dockMode,
+                    wallpaperScrimAlpha = bundle.wallpaperScrimAlpha
+                )
+            )
             true
         } catch (_: Exception) {
             false

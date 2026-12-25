@@ -55,7 +55,10 @@ import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherDoubleTapAction
 import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherSwipeDownAction
+import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
+import ir.jklqw.vaultsync.core.launcher.LauncherStyleLogic
 import ir.jklqw.vaultsync.core.launcher.VaultAppWidgetManager
+import ir.jklqw.vaultsync.core.launcher.VaultDockMode
 import ir.jklqw.vaultsync.core.launcher.VaultNotificationListenerService
 import ir.jklqw.vaultsync.ui.components.FloatingIslandBar
 import ir.jklqw.vaultsync.ui.components.QuickUnlockDialog
@@ -182,7 +185,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.state.collectAsState()
             val activeTheme = VaultThemeMode.fromStored(state.serverConfig.themeMode)
-            VaultSyncTheme(themeMode = activeTheme) {
+            VaultSyncTheme(themeMode = activeTheme, wallpaperScrimAlpha = state.serverConfig.wallpaperScrimAlpha) {
                 val firewallRunning by VaultFirewallVpnService.isRunning.collectAsState()
                 val notificationBadges by VaultNotificationListenerService.badges.collectAsState()
                 val notifListenerConnected by VaultNotificationListenerService.isConnected.collectAsState()
@@ -295,6 +298,21 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    val activeIconShape = LauncherIconShape.fromStored(state.serverConfig.iconShape)
+                    val activeDockMode = VaultDockMode.fromStored(state.serverConfig.dockMode)
+                    val hybridDockApps = remember(
+                        state.launcherApps,
+                        state.serverConfig.dockAppPackages,
+                        state.launcherWorkspace,
+                        state.launcherPrivacy.hiddenPackages
+                    ) {
+                        LauncherStyleLogic.resolveHybridDockApps(
+                            allApps = state.launcherApps,
+                            dockPackages = state.serverConfig.dockAppPackages,
+                            workspace = state.launcherWorkspace,
+                            hiddenPackages = state.launcherPrivacy.hiddenPackages
+                        )
+                    }
                     val activeProfile = state.accountProfiles.firstOrNull { it.isActive }
                         ?: state.accountProfiles.firstOrNull()
 
@@ -387,8 +405,13 @@ class MainActivity : ComponentActivity() {
                                     onRemoveAppFromHomeFolder = viewModel::removeAppFromHomeFolder,
                                     onRenameHomeFolder = viewModel::renameHomeFolder,
                                     onMovePinToHomeFolder = viewModel::movePinToHomeFolder,
+                                    onReorderHomeItems = viewModel::reorderHomeItems,
+                                    onMergePinsToHomeFolder = viewModel::mergePinsToHomeFolder,
                                     onAddHomePage = viewModel::addHomePage,
+                                    onRenameHomePage = viewModel::renameHomePage,
+                                    onMoveHomePage = viewModel::moveHomePage,
                                     onRemoveHomePage = viewModel::removeHomePage,
+                                    iconShape = activeIconShape,
                                     onToggleFirewallBypass = viewModel::toggleFirewallAppBypass,
                                     onOpenAppInfo = viewModel::openAppInfo,
                                     onOpenAppDrawer = viewModel::openAppDrawer,
@@ -578,6 +601,11 @@ class MainActivity : ComponentActivity() {
                             onSelectDriveTab = viewModel::selectDriveSubTab,
                             onOpenAppDrawer = viewModel::openAppDrawer,
                             isVaultLocked = isVaultLocked,
+                            dockMode = activeDockMode,
+                            dockApps = hybridDockApps,
+                            iconShape = activeIconShape,
+                            loadAppIcon = viewModel::loadAppIcon,
+                            onLaunchDockApp = ::launchAppWithPrivacyGate,
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
 
@@ -592,6 +620,7 @@ class MainActivity : ComponentActivity() {
                                 isVaultLocked = isVaultLocked,
                                 privacyConfig = state.launcherPrivacy,
                                 notificationBadges = notificationBadges,
+                                iconShape = activeIconShape,
                                 firewallRunning = firewallRunning,
                                 firewallBypassPackages = state.serverConfig.firewallBypassPackages,
                                 loadIcon = viewModel::loadAppIcon,
@@ -599,6 +628,8 @@ class MainActivity : ComponentActivity() {
                                 onLaunchApp = ::launchAppWithPrivacyGate,
                                 onLaunchShortcut = viewModel::launchAppShortcut,
                                 onPinToHome = { app -> viewModel.pinAppToHomePage(0, app) },
+                                onToggleDockApp = viewModel::toggleDockAppPackage,
+                                dockAppPackages = state.serverConfig.dockAppPackages,
                                 onToggleHideApp = viewModel::toggleHideApp,
                                 onToggleLockApp = viewModel::toggleLockApp,
                                 onToggleFirewallBypass = viewModel::toggleFirewallAppBypass,
@@ -613,6 +644,7 @@ class MainActivity : ComponentActivity() {
                                 state = state,
                                 isVaultLocked = isVaultLocked,
                                 hiddenPackages = state.launcherPrivacy.hiddenPackages,
+                                iconShape = activeIconShape,
                                 loadIcon = viewModel::loadAppIcon,
                                 onLaunchApp = ::launchAppWithPrivacyGate,
                                 onCallNumber = viewModel::placeCall,

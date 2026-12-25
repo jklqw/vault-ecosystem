@@ -7,6 +7,9 @@ import android.appwidget.AppWidgetHostView
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
@@ -29,7 +32,9 @@ import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.HostedAndroidWidgetInfo
 import ir.jklqw.vaultsync.core.launcher.PackageNotificationBadge
 import ir.jklqw.vaultsync.ui.screens.launcher.AndroidWidgetsHostSection
+import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
 import ir.jklqw.vaultsync.ui.screens.launcher.HomeAppPageView
+import ir.jklqw.vaultsync.ui.screens.launcher.HomePageManagerDialog
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -119,8 +124,13 @@ fun OverviewScreen(
     onRemoveAppFromHomeFolder: (pageIndex: Int, folderId: String, componentKey: String) -> Unit = { _, _, _ -> },
     onRenameHomeFolder: (pageIndex: Int, folderId: String, newTitle: String) -> Unit = { _, _, _ -> },
     onMovePinToHomeFolder: (pageIndex: Int, pinId: String, folderId: String) -> Unit = { _, _, _ -> },
+    onReorderHomeItems: (pageIndex: Int, fromItemId: String, toItemId: String) -> Unit = { _, _, _ -> },
+    onMergePinsToHomeFolder: (pageIndex: Int, draggedPinId: String, targetPinId: String) -> Unit = { _, _, _ -> },
     onAddHomePage: () -> Unit = {},
+    onRenameHomePage: (pageIndex: Int, newTitle: String) -> Unit = { _, _ -> },
+    onMoveHomePage: (fromIndex: Int, toIndex: Int) -> Unit = { _, _ -> },
     onRemoveHomePage: (pageIndex: Int) -> Unit = {},
+    iconShape: LauncherIconShape = LauncherIconShape.SQUIRCLE,
     onToggleFirewallBypass: (packageName: String) -> Unit = {},
     onOpenAppInfo: (LauncherAppEntry) -> Unit = {},
     onOpenAppDrawer: () -> Unit = {},
@@ -137,6 +147,8 @@ fun OverviewScreen(
     val context = LocalContext.current
     var isEditing by remember { mutableStateOf(false) }
     var showCatalog by remember { mutableStateOf(false) }
+    var showPageManager by remember { mutableStateOf(false) }
+    val pagerScope = rememberCoroutineScope()
     var nowTime by remember { mutableStateOf(LocalTime.now()) }
     var nowDate by remember { mutableStateOf(LocalDate.now()) }
 
@@ -203,6 +215,13 @@ fun OverviewScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(OneUiColors.OledBlack)
+            .pointerInput(Unit) {
+                detectTransformGestures { _, _, zoom, _ ->
+                    if (zoom < 0.84f && !showPageManager) {
+                        showPageManager = true
+                    }
+                }
+            }
     ) {
         // Shared Top Account Bar + Page Indicator (supports Swipe-Down & Double-Tap Launcher Gestures)
         var headerDragY by remember { mutableStateOf(0f) }
@@ -304,9 +323,13 @@ fun OverviewScreen(
                 }
             )
 
-            // Crisp Multi-Page Launcher Dots
+            // Crisp Multi-Page Launcher Dots (tap or pinch-in to open Page Manager)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { showPageManager = true }
+                    .padding(vertical = 3.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -489,6 +512,7 @@ fun OverviewScreen(
                         allApps = state.launcherApps,
                         privacyConfig = state.launcherPrivacy,
                         notificationBadges = notificationBadges,
+                        iconShape = iconShape,
                         firewallRunning = firewallRunning,
                         firewallBypassPackages = state.serverConfig.firewallBypassPackages,
                         loadIcon = loadAppIcon,
@@ -500,6 +524,8 @@ fun OverviewScreen(
                         onRemoveAppFromFolder = onRemoveAppFromHomeFolder,
                         onRenameFolder = onRenameHomeFolder,
                         onMovePinToFolder = onMovePinToHomeFolder,
+                        onReorderItems = onReorderHomeItems,
+                        onMergePinsToFolder = onMergePinsToHomeFolder,
                         onAddPage = onAddHomePage,
                         onRemovePage = onRemoveHomePage,
                         onToggleFirewallBypass = onToggleFirewallBypass,
@@ -509,6 +535,28 @@ fun OverviewScreen(
                 }
             }
         }
+    }
+
+    if (showPageManager) {
+        HomePageManagerDialog(
+            currentPagerIndex = pagerState.currentPage,
+            widgetCount = dashboard.gadgets.size + hostedAndroidWidgets.size,
+            appPages = appPages,
+            onDismiss = { showPageManager = false },
+            onJumpToPagerIndex = { targetIdx ->
+                pagerScope.launch {
+                    pagerState.animateScrollToPage(targetIdx.coerceIn(0, totalPages - 1))
+                }
+            },
+            onEditWidgets = {
+                pagerScope.launch { pagerState.animateScrollToPage(0) }
+                isEditing = true
+            },
+            onAddPage = onAddHomePage,
+            onRenameAppPage = onRenameHomePage,
+            onMoveAppPage = onMoveHomePage,
+            onRemoveAppPage = onRemoveHomePage
+        )
     }
 
     if (showCatalog) {

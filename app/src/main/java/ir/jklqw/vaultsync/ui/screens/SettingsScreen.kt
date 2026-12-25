@@ -27,6 +27,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -57,7 +58,9 @@ import ir.jklqw.vaultsync.core.network.TrafficVerdict
 import ir.jklqw.vaultsync.ui.VaultUiState
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 import ir.jklqw.vaultsync.core.launcher.LauncherDoubleTapAction
+import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
 import ir.jklqw.vaultsync.core.launcher.LauncherSwipeDownAction
+import ir.jklqw.vaultsync.core.launcher.VaultDockMode
 import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
 
 private enum class SettingsCategory(val label: String) {
@@ -122,6 +125,9 @@ fun SettingsScreen(
     var drawerCols by remember(cfg) { mutableIntStateOf(cfg.drawerColumns) }
     var swipeDownAction by remember(cfg) { mutableStateOf(LauncherSwipeDownAction.fromStored(cfg.swipeDownAction)) }
     var doubleTapAction by remember(cfg) { mutableStateOf(LauncherDoubleTapAction.fromStored(cfg.doubleTapHomeAction)) }
+    var iconShape by remember(cfg) { mutableStateOf(LauncherIconShape.fromStored(cfg.iconShape)) }
+    var dockMode by remember(cfg) { mutableStateOf(VaultDockMode.fromStored(cfg.dockMode)) }
+    var wallpaperScrim by remember(cfg) { mutableStateOf(cfg.wallpaperScrimAlpha) }
     var showAppRules by remember { mutableStateOf(false) }
 
     val logs by TrafficAuditLog.entries.collectAsState()
@@ -152,7 +158,11 @@ fun SettingsScreen(
         launcherDualModeLock = dualModeLock,
         drawerColumns = drawerCols,
         swipeDownAction = swipeDownAction.name,
-        doubleTapHomeAction = doubleTapAction.name
+        doubleTapHomeAction = doubleTapAction.name,
+        iconShape = iconShape.name,
+        wallpaperScrimAlpha = wallpaperScrim,
+        dockMode = dockMode.name,
+        dockAppPackages = cfg.dockAppPackages
     )
 
     Column(
@@ -404,6 +414,66 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
+                                Text("App Icon Shape:", color = OneUiColors.TextSecondary, fontSize = 11.5.sp)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    LauncherIconShape.entries.forEach { sh ->
+                                        val active = iconShape == sh
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (active) OneUiColors.IslandActivePill else OneUiColors.CardElevated)
+                                                .clickable {
+                                                    iconShape = sh
+                                                    onSaveConfig(buildConfig().copy(iconShape = sh.name))
+                                                }
+                                                .padding(vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(sh.label, color = if (active) OneUiColors.TextPrimary else OneUiColors.TextSecondary, fontSize = 10.5.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
+
+                                Text("Bottom Floating Dock Mode:", color = OneUiColors.TextSecondary, fontSize = 11.5.sp)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    VaultDockMode.entries.forEach { dm ->
+                                        val active = dockMode == dm
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (active) OneUiColors.IslandActivePill else OneUiColors.CardElevated)
+                                                .clickable {
+                                                    dockMode = dm
+                                                    onSaveConfig(buildConfig().copy(dockMode = dm.name))
+                                                }
+                                                .padding(vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(dm.label, color = if (active) OneUiColors.TextPrimary else OneUiColors.TextSecondary, fontSize = 11.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
+
+                                if (themeMode == VaultThemeMode.WALLPAPER) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "Wallpaper Dimming Scrim: ${(wallpaperScrim * 100).toInt()}%",
+                                            color = OneUiColors.TextSecondary,
+                                            fontSize = 11.5.sp
+                                        )
+                                        Slider(
+                                            value = wallpaperScrim,
+                                            onValueChange = { wallpaperScrim = it },
+                                            onValueChangeFinished = {
+                                                onSaveConfig(buildConfig().copy(wallpaperScrimAlpha = wallpaperScrim))
+                                            },
+                                            valueRange = 0.15f..0.88f
+                                        )
+                                    }
+                                }
+
                                 Text("Swipe Down on Home Header:", color = OneUiColors.TextSecondary, fontSize = 11.5.sp)
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     LauncherSwipeDownAction.entries.forEach { act ->

@@ -12,6 +12,17 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
+import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
+import ir.jklqw.vaultsync.core.launcher.VaultDockMode
+import ir.jklqw.vaultsync.ui.screens.launcher.appFallbackColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,6 +96,11 @@ fun FloatingIslandBar(
     onSelectDriveTab: (DriveSubTab) -> Unit,
     onOpenAppDrawer: () -> Unit = {},
     isVaultLocked: Boolean = false,
+    dockMode: VaultDockMode = VaultDockMode.VAULT_ISLAND,
+    dockApps: List<LauncherAppEntry> = emptyList(),
+    iconShape: LauncherIconShape = LauncherIconShape.SQUIRCLE,
+    loadAppIcon: (LauncherAppEntry) -> ImageBitmap? = { null },
+    onLaunchDockApp: (LauncherAppEntry) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -100,6 +117,9 @@ fun FloatingIslandBar(
         modifier = modifier
     ) {
         var dragAccum by remember { mutableFloatStateOf(0f) }
+        var horizDragAccum by remember { mutableFloatStateOf(0f) }
+        var showVaultTabsOverride by remember(dockMode) { mutableStateOf(false) }
+        val showingHybridApps = navState.activeSection == null && dockMode == VaultDockMode.HYBRID_DOCK && dockApps.isNotEmpty() && !showVaultTabsOverride
 
         Box(
             modifier = Modifier
@@ -132,10 +152,23 @@ fun FloatingIslandBar(
                             }
                         )
                     }
+                    .pointerInput(navState.activeSection, dockMode) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                if (kotlin.math.abs(horizDragAccum) > 48f && navState.activeSection == null && dockMode == VaultDockMode.HYBRID_DOCK) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showVaultTabsOverride = !showVaultTabsOverride
+                                }
+                                horizDragAccum = 0f
+                            },
+                            onDragCancel = { horizDragAccum = 0f },
+                            onHorizontalDrag = { _, dx -> horizDragAccum += dx }
+                        )
+                    }
                     .padding(horizontal = 6.dp, vertical = 5.dp)
             ) {
                 AnimatedContent(
-                    targetState = navState.activeSection,
+                    targetState = navState.activeSection to showingHybridApps,
                     transitionSpec = {
                         val enter = slideInVertically(
                             animationSpec = spring(
@@ -149,12 +182,123 @@ fun FloatingIslandBar(
                         (enter togetherWith exit).using(SizeTransform(clip = true))
                     },
                     label = "morphingIslandContent"
-                ) { section ->
-                    if (section == null) {
+                ) { (section, hybridActive) ->
+                    if (section == null && hybridActive) {
+                        val shape = remember(iconShape) { iconShape.toComposeShape() }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Vault Switch Pill (switches dock to Phone|Messages|Notes|Drive)
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF4F46E5).copy(alpha = 0.28f))
+                                    .border(1.dp, Color(0xFF818CF8).copy(alpha = 0.6f), CircleShape)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showVaultTabsOverride = true
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("VS", color = Color(0xFFC7D2FE), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(22.dp)
+                                    .background(OneUiColors.Hairline)
+                            )
+
+                            dockApps.take(4).forEach { app ->
+                                val bmp by produceState<ImageBitmap?>(null, app.componentKey) {
+                                    value = withContext(Dispatchers.IO) { loadAppIcon(app) }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(shape)
+                                        .background(appFallbackColor(app.label).copy(alpha = 0.24f))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onLaunchDockApp(app)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp!!,
+                                            contentDescription = app.label,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(40.dp).clip(shape)
+                                        )
+                                    } else {
+                                        Text(
+                                            text = app.label.take(1).uppercase(),
+                                            color = OneUiColors.TextPrimary,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(22.dp)
+                                    .background(OneUiColors.Hairline)
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(OneUiColors.CardElevated)
+                                    .border(1.dp, OneUiColors.Hairline, CircleShape)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenAppDrawer()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AppDrawerDotsIcon(tint = OneUiColors.TextPrimary)
+                            }
+                        }
+                    } else if (section == null) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (dockMode == VaultDockMode.HYBRID_DOCK && dockApps.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(OneUiColors.CardElevated)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            showVaultTabsOverride = false
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("⇄", color = OneUiColors.SimBlue, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                             PrimarySection.entries.forEach { primary ->
                                 IslandPillButton(
                                     label = primary.label,
