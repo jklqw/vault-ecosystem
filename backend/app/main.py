@@ -10,7 +10,7 @@ from slowapi.errors import RateLimitExceeded
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
-from app.api.v1 import admin, auth, files, folders, shares
+from app.api.v1 import admin, auth, blobs, files, folders, shares
 from app.core.config import settings
 from app.core.limiter import limiter
 from app.db.session import AsyncSessionLocal
@@ -124,6 +124,7 @@ app.include_router(folders.router, prefix=settings.API_V1_STR)
 app.include_router(files.router, prefix=settings.API_V1_STR)
 app.include_router(shares.router, prefix=settings.API_V1_STR)
 app.include_router(admin.router, prefix=settings.API_V1_STR)
+app.include_router(blobs.router)
 
 
 @app.get("/health", tags=["system"])
@@ -168,7 +169,7 @@ if WEBSITE_DIR is not None:
     async def serve_website(full_path: str):
         """Serve built website assets with SPA fallback, without shadowing the API."""
         normalized = full_path.lstrip("/")
-        if normalized == "api" or normalized.startswith("api/"):
+        if normalized == "api" or normalized.startswith("api/") or normalized == "v1" or normalized.startswith("v1/"):
             raise HTTPException(status_code=404, detail="Not found")
         if normalized:
             candidate = (WEBSITE_DIR / normalized).resolve()
