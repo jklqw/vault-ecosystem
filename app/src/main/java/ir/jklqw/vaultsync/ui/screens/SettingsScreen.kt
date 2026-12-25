@@ -183,7 +183,8 @@ fun SettingsScreen(
         edgePanelEnabled = edgePanelEnabled,
         biometricPasskeyEnabled = biometricPasskeyEnabled,
         lockOnlyOnScreenOff = lockOnlyOnScreenOff,
-        appPromotionAlgorithm = promoAlgo.name
+        appPromotionAlgorithm = promoAlgo.name,
+        blackBackgroundTipDismissed = cfg.blackBackgroundTipDismissed
     )
 
     Column(
@@ -363,6 +364,7 @@ fun SettingsScreen(
                                                         true
                                                     }.getOrDefault(false)
                                                     blackWallpaperApplied = ok
+                                                    if (ok) onSaveConfig(buildConfig().copy(themeMode = VaultThemeMode.AMOLED.name, blackBackgroundTipDismissed = true))
                                                 },
                                                 shape = RoundedCornerShape(12.dp),
                                                 modifier = Modifier.weight(1f)

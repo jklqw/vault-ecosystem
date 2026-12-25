@@ -70,6 +70,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import ir.jklqw.vaultsync.core.launcher.HomeAppPage
 import ir.jklqw.vaultsync.core.launcher.HomeItem
+import ir.jklqw.vaultsync.core.launcher.AppVisualScale
+import ir.jklqw.vaultsync.core.launcher.HuffmanSubtreeEngine
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
 import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyConfig
@@ -768,33 +770,94 @@ private fun AppFolderDialog(
                         modifier = Modifier.padding(vertical = 18.dp)
                     )
                 } else {
+                    val liveByKey = remember(allApps) { allApps.associateBy { it.componentKey } }
+                    val rankedPins = remember(folder.apps, liveByKey) {
+                        folder.apps
+                            .map { pin -> pin to (liveByKey[pin.componentKey]?.launchCount ?: 0) }
+                            .sortedByDescending { it.second }
+                    }
+                    val maxLaunches = rankedPins.maxOfOrNull { it.second } ?: 0
+                    val largePins = rankedPins.filter { HuffmanSubtreeEngine.resolveScaleForUsage(it.second, maxLaunches) == AppVisualScale.LARGE }
+                    val mediumPins = rankedPins.filter { HuffmanSubtreeEngine.resolveScaleForUsage(it.second, maxLaunches) == AppVisualScale.MEDIUM }
+                    val compactPins = rankedPins.filter { HuffmanSubtreeEngine.resolveScaleForUsage(it.second, maxLaunches) == AppVisualScale.COMPACT }
+
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        folder.apps.chunked(3).forEach { rowPins ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                rowPins.forEach { pin ->
-                                    val entry = pin.toLauncherEntry()
-                                    AppIconTile(
-                                        app = entry,
-                                        firewallRunning = firewallRunning,
-                                        isBypassed = pin.packageName in firewallBypassPackages,
-                                        iconShape = iconShape,
-                                        loadIcon = loadIcon,
-                                        onClick = { onLaunchApp(entry) },
-                                        onLongClick = { onRemoveApp(pin.componentKey) },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                        if (largePins.isNotEmpty()) {
+                            largePins.chunked(2).forEach { rowPins ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    rowPins.forEach { (pin, _) ->
+                                        val entry = liveByKey[pin.componentKey] ?: pin.toLauncherEntry()
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = OneUiColors.AccentPrimary.copy(alpha = 0.14f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .border(1.dp, OneUiColors.AccentPrimary.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                                        ) {
+                                            AppIconTile(
+                                                app = entry,
+                                                firewallRunning = firewallRunning,
+                                                isBypassed = pin.packageName in firewallBypassPackages,
+                                                iconShape = iconShape,
+                                                iconSize = 52.dp,
+                                                loadIcon = loadIcon,
+                                                onClick = { onLaunchApp(entry) },
+                                                onLongClick = { onRemoveApp(pin.componentKey) },
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                    if (rowPins.size == 1) Spacer(Modifier.weight(1f))
                                 }
-                                repeat(3 - rowPins.size) {
-                                    Spacer(Modifier.weight(1f))
+                            }
+                        }
+                        if (mediumPins.isNotEmpty()) {
+                            mediumPins.chunked(3).forEach { rowPins ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    rowPins.forEach { (pin, _) ->
+                                        val entry = liveByKey[pin.componentKey] ?: pin.toLauncherEntry()
+                                        AppIconTile(
+                                            app = entry,
+                                            firewallRunning = firewallRunning,
+                                            isBypassed = pin.packageName in firewallBypassPackages,
+                                            iconShape = iconShape,
+                                            iconSize = 42.dp,
+                                            loadIcon = loadIcon,
+                                            onClick = { onLaunchApp(entry) },
+                                            onLongClick = { onRemoveApp(pin.componentKey) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat(3 - rowPins.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
+                        if (compactPins.isNotEmpty()) {
+                            val cols = if (largePins.isNotEmpty()) 4 else 3
+                            val sz = if (largePins.isNotEmpty()) 34.dp else 40.dp
+                            compactPins.chunked(cols).forEach { rowPins ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    rowPins.forEach { (pin, _) ->
+                                        val entry = liveByKey[pin.componentKey] ?: pin.toLauncherEntry()
+                                        AppIconTile(
+                                            app = entry,
+                                            firewallRunning = firewallRunning,
+                                            isBypassed = pin.packageName in firewallBypassPackages,
+                                            iconShape = iconShape,
+                                            iconSize = sz,
+                                            loadIcon = loadIcon,
+                                            onClick = { onLaunchApp(entry) },
+                                            onLongClick = { onRemoveApp(pin.componentKey) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat(cols - rowPins.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         }
                     }
                     Text(
-                        text = "Long-press an app to remove it • Tap title to rename",
+                        text = "Frequently used apps grow larger • Long-press to remove • Tap title to rename",
                         color = OneUiColors.TextSecondary,
                         fontSize = 10.5.sp
                     )

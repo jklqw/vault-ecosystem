@@ -37,7 +37,8 @@ data class AllowedServerConfig(
     val edgePanelEnabled: Boolean = true,
     val biometricPasskeyEnabled: Boolean = true,
     val lockOnlyOnScreenOff: Boolean = true,
-    val appPromotionAlgorithm: String = "BAYESIAN_DECAY"
+    val appPromotionAlgorithm: String = "BAYESIAN_DECAY",
+    val blackBackgroundTipDismissed: Boolean = false
 )
 
 class ServerConfigStore(context: Context) {
@@ -94,7 +95,8 @@ class ServerConfigStore(context: Context) {
             edgePanelEnabled = prefs.getBoolean("launcher_edge_panel", true),
             biometricPasskeyEnabled = prefs.getBoolean("vault_biometric_passkey", true),
             lockOnlyOnScreenOff = prefs.getBoolean("vault_lock_only_screen_off", true),
-            appPromotionAlgorithm = prefs.getString("launcher_promo_algo", "BAYESIAN_DECAY") ?: "BAYESIAN_DECAY"
+            appPromotionAlgorithm = prefs.getString("launcher_promo_algo", "BAYESIAN_DECAY") ?: "BAYESIAN_DECAY",
+            blackBackgroundTipDismissed = prefs.getBoolean("black_bg_tip_dismissed", false)
         )
     }
 
@@ -134,6 +136,7 @@ class ServerConfigStore(context: Context) {
             .putBoolean("vault_biometric_passkey", config.biometricPasskeyEnabled)
             .putBoolean("vault_lock_only_screen_off", config.lockOnlyOnScreenOff)
             .putString("launcher_promo_algo", config.appPromotionAlgorithm)
+            .putBoolean("black_bg_tip_dismissed", config.blackBackgroundTipDismissed)
             .apply()
     }
 }

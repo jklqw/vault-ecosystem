@@ -20,6 +20,6 @@ class DashboardPrefsStore(context: Context) {
     }
 
     companion object {
-        private const val KEY_LAYOUT = "dashboard_layout_v1"
+        private const val KEY_LAYOUT = "dashboard_layout_v2_merged"
     }
 }

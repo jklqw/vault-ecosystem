@@ -115,6 +115,8 @@ fun OverviewScreen(
     onReorderGadget: (fromType: GadgetType, toType: GadgetType) -> Unit,
     onTogglePrivacyBlur: () -> Unit,
     onResetDashboard: () -> Unit,
+    onApplyPureBlackBackground: () -> Unit = {},
+    onDismissBlackBackgroundTip: () -> Unit = {},
     isVaultLocked: Boolean = false,
     homeResetNonce: Int = 0,
     onRequestUnlock: () -> Unit = {},
@@ -357,6 +359,67 @@ fun OverviewScreen(
                         .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+        // Proactive Pure Black OLED Background Suggestion Banner (shown once until applied or dismissed)
+        AnimatedVisibility(visible = !state.serverConfig.blackBackgroundTipDismissed && !isEditing) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xFF0A0C12),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "پیشنهاد VaultSync: پس‌زمینه مشکی مطلق (OLED)",
+                            color = OneUiColors.CallOutgoingGreen,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "✕",
+                            color = OneUiColors.TextSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(onClick = onDismissBlackBackgroundTip)
+                                .padding(4.dp)
+                        )
+                    }
+                    Text(
+                        text = "برای بهترین کنتراست ویجت‌ها و کاهش مصرف باتری، پیشنهاد می‌کنیم پس‌زمینه و والپیپر را مشکی مطلق بگذارید.",
+                        color = OneUiColors.TextSecondary,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onApplyPureBlackBackground,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = OneUiColors.CallOutgoingGreen),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("تنظیم پس‌زمینه مشکی", color = Color.Black, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        TextButton(onClick = onDismissBlackBackgroundTip) {
+                            Text("الان نه", color = OneUiColors.TextSecondary, fontSize = 11.5.sp)
+                        }
+                    }
+                }
+            }
+        }
+
         // Edit Mode instruction + Add / Reset toolbar
         AnimatedVisibility(visible = isEditing) {
             Surface(

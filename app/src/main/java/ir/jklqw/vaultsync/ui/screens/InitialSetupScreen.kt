@@ -45,7 +45,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.app.WallpaperManager
+import android.graphics.Bitmap
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -351,26 +354,49 @@ private fun CallsAndMessagesStep(
     onRequestCallsAndContactsPerms: () -> Unit,
     onRequestSmsPerms: () -> Unit
 ) {
+    val setupCtx = LocalContext.current
+    var pureBlackSet by remember { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = Color(0xFF0A0C10),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+            .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "پیشنهاد ظاهری: پس‌زمینه مشکی مطلق (AMOLED)",
+                text = "پیشنهاد VaultSync: پس‌زمینه مشکی مطلق (AMOLED)",
                 color = OneUiColors.CallOutgoingGreen,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "برای بهترین خوانایی ویجت‌ها و کاهش مصرف باتری، پیشنهاد می‌کنیم پس‌زمینه و والپیپر گوشی را مشکی مطلق بگذارید (از Settings → تنظیم والپیپر مشکی هم با یک لمس قابل انجام است).",
+                text = "برای بهترین کنتراست ویجت‌ها و کمترین مصرف باتری نمایشگر، پیشنهاد می‌کنیم با یک لمس والپیپر را مشکی مطلق کنید.",
                 color = OneUiColors.TextSecondary,
                 fontSize = 11.5.sp,
                 lineHeight = 17.sp
             )
+            Button(
+                onClick = {
+                    val ok = runCatching {
+                        val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(android.graphics.Color.BLACK)
+                        WallpaperManager.getInstance(setupCtx).setBitmap(bmp)
+                        true
+                    }.getOrDefault(false)
+                    pureBlackSet = ok
+                },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = if (pureBlackSet) Color(0xFF1F2A22) else OneUiColors.CallOutgoingGreen),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (pureBlackSet) "والپیپر مشکی مطلق اعمال شد ✓" else "اعمال والپیپر مشکی مطلق",
+                    color = if (pureBlackSet) OneUiColors.CallOutgoingGreen else Color.Black,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
     SetupActionCard(

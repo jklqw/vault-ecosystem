@@ -5,6 +5,18 @@ import kotlin.math.ln
 import kotlin.math.max
 
 /**
+ * Dynamic visual size tier for apps inside folders & subtrees:
+ * - LARGE: high-probability / promoted direct-launch hero (enlarged Bento card inside folder & 2×2 on folder face)
+ * - MEDIUM: active app with moderate probability / recent usage
+ * - COMPACT: rare or untouched long-tail app (smaller compact icon to keep focus on frequent apps)
+ */
+enum class AppVisualScale {
+    LARGE,
+    MEDIUM,
+    COMPACT
+}
+
+/**
  * Persisted stability state (Schmitt-trigger hysteresis + sticky slot order)
  * so the Huffman Subtree Launcher preserves spatial muscle memory and never jumps erratically.
  */
@@ -26,7 +38,8 @@ sealed class HuffmanTreeNode {
         val shannonBits: Float,
         val tapCost: Int,
         val badgeText: String,
-        val isPromotedDirect: Boolean
+        val isPromotedDirect: Boolean,
+        val visualScale: AppVisualScale = AppVisualScale.COMPACT
     ) : HuffmanTreeNode() {
         override val id: String get() = app.componentKey
         override val aggregateProbability: Float get() = probability
@@ -50,6 +63,7 @@ data class HuffmanSubtreePlan(
     val algorithm: AppPromotionAlgorithm,
     val rootDirectApps: List<HuffmanTreeNode.LeafApp>,
     val rootSubtrees: List<HuffmanTreeNode.SubtreeFolder>,
+    val topScoredApps: List<ScoredLauncherApp>,
     val expectedTapCost: Float,
     val shannonEntropyBits: Float,
     val nextMemory: StableTreeMemory
@@ -59,23 +73,20 @@ data class HuffmanSubtreePlan(
  * Advanced Stabilized k-ary (k = 9) Huffman Subtree-as-Folder Engine (0 network, 0 telemetry, JUnit testable):
  *
  * 1. **Information-Theoretic Objective:** Minimizes expected tap cost
- *    $E[\text{taps}] = \sum_i P(a_i) \cdot \text{tapCost}(a_i)$ where:
+ *    $E[\text{taps}] = \sum_i P(a_i) \cdot \min(\text{tapCost}(a_i))$ where:
  *      - Depth 0 (Root Hero outside folders) = 1 tap
  *      - Level-1 Direct-Launch Hero on a square folder's face = 1 tap
  *      - Level-1 regular app inside a folder = 2 taps
  *      - Level-2 nested Huffman subtree app (long tail) = 3 taps
  *
- * 2. **Schmitt-Trigger Hysteresis (Anti-Jitter):**
- *    - Promotion requires $P(a) \ge \theta_{\uparrow}$ and `launchCount >= 2`.
- *    - Demotion only occurs if $P(a) < 0.72 \cdot \theta_{\uparrow}$ (28% hysteresis deadband).
+ * 2. **Dynamic Variable-Scale Folder Interior (`AppVisualScale`):**
+ *    - Inside every folder, frequent/high-probability apps render LARGE (`52.dp` Bento cards),
+ *      active apps render MEDIUM (`42.dp`), and rare/unused apps render COMPACT (`32.dp`).
+ *    - On the closed 3×3 square folder face, promoted heroes expand into 2×2 or 2×2-macro direct-launch tiles.
  *
- * 3. **Sticky Spatial Slot Ordering:**
- *    - Incumbent folders and apps keep their visual slot unless a challenger exceeds the
- *      incumbent's probability by at least `SWAP_MARGIN = 1.28x`.
- *
- * 4. **9-ary Huffman Subtree Nesting:**
- *    - Any semantic folder with > 9 apps automatically merges its lowest-probability tail
- *      bottom-up via a 9-ary Huffman Priority Queue into nested Level-2 Sub-Folders!
+ * 3. **Schmitt-Trigger Hysteresis (Anti-Jitter) + Sticky Spatial Slot Ordering:**
+ *    - 28% hysteresis deadband (`HYSTERESIS_DEMOTE_RATIO = 0.72f`) prevents flickering across tiers.
+ *    - Incumbent folders/apps keep their slot unless a challenger exceeds `SWAP_MARGIN = 1.28x`.
  */
 object HuffmanSubtreeEngine {
 
@@ -97,6 +108,7 @@ object HuffmanSubtreeEngine {
                 algorithm = algorithm,
                 rootDirectApps = emptyList(),
                 rootSubtrees = emptyList(),
+                topScoredApps = emptyList(),
                 expectedTapCost = 0f,
                 shannonEntropyBits = 0f,
                 nextMemory = previousMemory
@@ -107,9 +119,9 @@ object HuffmanSubtreeEngine {
         val scoreMap = scoredList.associateBy { it.app.componentKey }
         val entropyBits = computeShannonEntropy(scoredList)
 
-        // 1. Root Promotion with Schmitt-Trigger Hysteresis (Depth 0 = 1 tap)
+        // 1. Root Quick-Access Mirror with Schmitt-Trigger Hysteresis (Depth 0 = 1 tap)
         val uniformP = 1f / apps.size.coerceAtLeast(1).toFloat()
-        val rootPromoteUp = max(0.085f, uniformP * 2.15f)
+        val rootPromoteUp = max(0.08f, uniformP * 2.1f)
         val rootDemoteDown = rootPromoteUp * HYSTERESIS_DEMOTE_RATIO
 
         val rootCandidates = scoredList.filter { s ->
@@ -129,18 +141,17 @@ object HuffmanSubtreeEngine {
         ).take(MAX_ROOT_HEROES)
 
         val rootDirectApps = stableRootScored.map { s ->
-            toLeaf(s, tapCost = 1, isPromotedDirect = true)
+            toLeaf(s, tapCost = 1, isPromotedDirect = true, scale = AppVisualScale.LARGE)
         }
         val rootKeys = rootDirectApps.map { it.app.componentKey }.toSet()
 
-        // 2. Semantic-Seeded Level-1 Clusters for remaining apps (so folders stay intuitive)
-        val remainingApps = apps.filterNot { it.componentKey in rootKeys }
-        val rawClusters = SmartAppOrganizer.buildEcosystemFolders(remainingApps, scoreMap)
-
-        // Merge tiny low-probability 1-app orphan clusters via bottom-up Huffman if too many folders exist
+        // 2. Keep ALL apps inside their intuitive semantic folders (even if mirrored in Root bar)
+        //    so every folder always visibly grows its best apps instead of looking empty/flat!
+        val rawClusters = SmartAppOrganizer.buildEcosystemFolders(apps, scoreMap)
         val mergedClusters = mergeTinyOrphanClusters(rawClusters, scoreMap)
 
         // 3. Build each Level-1 Subtree Folder with:
+        //    - Dynamic Variable-Scale sizing (LARGE / MEDIUM / COMPACT)
         //    - Hysteresis Direct-Launch Heroes (1-tap from outside the folder!)
         //    - Bottom-up 9-ary Huffman Sub-Folder nesting when a folder has > 9 apps
         val nextFolderHeroKeys = LinkedHashSet<String>()
@@ -161,19 +172,31 @@ object HuffmanSubtreeEngine {
             probOf = { it.aggregateProbability }
         )
 
-        // 5. Compute exact Expected Tap Cost E[taps] = sum(P_i * tapCost_i)
-        var expectedTaps = 0.0
-        rootDirectApps.forEach { leaf -> expectedTaps += leaf.probability * leaf.tapCost }
-        fun accumulateFolderTaps(folder: HuffmanTreeNode.SubtreeFolder) {
-            folder.directLaunchHeroes.forEach { h -> expectedTaps += h.probability * h.tapCost }
+        // 5. Compute exact Expected Tap Cost E[taps] = sum_i P_i * minTapCost(a_i)
+        val minTapByKey = HashMap<String, Int>(apps.size)
+        rootDirectApps.forEach { leaf -> minTapByKey[leaf.app.componentKey] = 1 }
+        fun recordFolderTaps(folder: HuffmanTreeNode.SubtreeFolder) {
+            folder.directLaunchHeroes.forEach { h ->
+                val cur = minTapByKey[h.app.componentKey] ?: Int.MAX_VALUE
+                if (h.tapCost < cur) minTapByKey[h.app.componentKey] = h.tapCost
+            }
             folder.children.forEach { child ->
                 when (child) {
-                    is HuffmanTreeNode.LeafApp -> expectedTaps += child.probability * child.tapCost
-                    is HuffmanTreeNode.SubtreeFolder -> accumulateFolderTaps(child)
+                    is HuffmanTreeNode.LeafApp -> {
+                        val cur = minTapByKey[child.app.componentKey] ?: Int.MAX_VALUE
+                        if (child.tapCost < cur) minTapByKey[child.app.componentKey] = child.tapCost
+                    }
+                    is HuffmanTreeNode.SubtreeFolder -> recordFolderTaps(child)
                 }
             }
         }
-        stableFolders.forEach { accumulateFolderTaps(it) }
+        stableFolders.forEach { recordFolderTaps(it) }
+
+        var expectedTaps = 0.0
+        scoredList.forEach { s ->
+            val cost = minTapByKey[s.app.componentKey] ?: 2
+            expectedTaps += s.probability * cost
+        }
 
         val nextAppOrder = buildList {
             rootDirectApps.forEach { add(it.app.componentKey) }
@@ -181,7 +204,7 @@ object HuffmanSubtreeEngine {
                 fld.directLaunchHeroes.forEach { add(it.app.componentKey) }
                 collectLeafKeys(fld, this)
             }
-        }
+        }.distinct()
 
         val nextMemory = StableTreeMemory(
             promotedRootKeys = rootKeys,
@@ -194,6 +217,7 @@ object HuffmanSubtreeEngine {
             algorithm = algorithm,
             rootDirectApps = rootDirectApps,
             rootSubtrees = stableFolders,
+            topScoredApps = scoredList.take(8),
             expectedTapCost = expectedTaps.toFloat().coerceAtLeast(1f),
             shannonEntropyBits = entropyBits,
             nextMemory = nextMemory
@@ -210,9 +234,11 @@ object HuffmanSubtreeEngine {
             scoreMap[app.componentKey] ?: ScoredLauncherApp(app, 0.001f, 0.001, "")
         }
         val clusterProbSum = scoredCluster.sumOf { it.probability.toDouble() }.toFloat().coerceAtLeast(1e-6f)
+        val maxClusterProb = scoredCluster.maxOfOrNull { it.probability } ?: 0.001f
 
-        // Hysteresis gate for promoting apps inside this folder to 1-tap Direct-Launch Heroes
-        val condPromoteUp = max(0.22f, 1.45f / scoredCluster.size.coerceAtLeast(1).toFloat())
+        // Hysteresis gate for promoting apps inside this folder to 1-tap Direct-Launch Heroes (LARGE)
+        // Smoothly activates even when an app stands out after >= 1 launch in a multi-app folder!
+        val condPromoteUp = max(0.18f, 1.30f / scoredCluster.size.coerceAtLeast(1).toFloat())
         val condDemoteDown = condPromoteUp * HYSTERESIS_DEMOTE_RATIO
 
         val heroCandidates = scoredCluster.filter { s ->
@@ -221,7 +247,7 @@ object HuffmanSubtreeEngine {
             if (wasHero) {
                 s.app.launchCount >= 1 && condP >= condDemoteDown
             } else {
-                s.app.launchCount >= 2 && condP >= condPromoteUp
+                s.app.launchCount >= 1 && (condP >= condPromoteUp || (s.app.launchCount >= 2 && s.probability >= maxClusterProb * 0.65f))
             }
         }
 
@@ -234,7 +260,7 @@ object HuffmanSubtreeEngine {
 
         val directHeroes = stableHeroesScored.map { s ->
             outHeroKeys.add(s.app.componentKey)
-            toLeaf(s, tapCost = 1, isPromotedDirect = true)
+            toLeaf(s, tapCost = 1, isPromotedDirect = true, scale = AppVisualScale.LARGE)
         }
         val heroKeySet = directHeroes.map { it.app.componentKey }.toSet()
 
@@ -245,17 +271,24 @@ object HuffmanSubtreeEngine {
             probOf = { it.probability }
         )
 
+        fun scaleForNonHero(s: ScoredLauncherApp): AppVisualScale = when {
+            s.app.launchCount >= 1 -> AppVisualScale.MEDIUM
+            else -> AppVisualScale.COMPACT
+        }
+
         // Maximum direct slots available in this Level-1 folder before nesting Level-2 Huffman subtrees
         val maxDirectSlots = (FOLDER_BRANCHING_K - directHeroes.size).coerceAtLeast(4)
         val childrenNodes: List<HuffmanTreeNode> = if (nonHeroScored.size <= maxDirectSlots) {
-            nonHeroScored.map { toLeaf(it, tapCost = 2, isPromotedDirect = false) }
+            nonHeroScored.map { s ->
+                toLeaf(s, tapCost = 2, isPromotedDirect = false, scale = scaleForNonHero(s))
+            }
         } else {
-            // True bottom-up k-ary (k=9) Huffman subtree compression for the long tail!
             buildNestedHuffmanChildren(
                 parentId = cluster.id,
                 parentAccentHex = cluster.accentHex,
                 scoredLeaves = nonHeroScored,
-                targetBranchCount = maxDirectSlots
+                targetBranchCount = maxDirectSlots,
+                scaleResolver = ::scaleForNonHero
             )
         }
 
@@ -279,16 +312,12 @@ object HuffmanSubtreeEngine {
         )
     }
 
-    /**
-     * Bottom-up k-ary (k = 9) Huffman tree builder for long-tail apps inside a large folder:
-     * Repeatedly merges the lowest-probability nodes into nested Level-2 SubtreeFolders (tapCost = 3)
-     * until the parent Level-1 folder has at most [targetBranchCount] direct children.
-     */
     private fun buildNestedHuffmanChildren(
         parentId: String,
         parentAccentHex: Long,
         scoredLeaves: List<ScoredLauncherApp>,
-        targetBranchCount: Int
+        targetBranchCount: Int,
+        scaleResolver: (ScoredLauncherApp) -> AppVisualScale
     ): List<HuffmanTreeNode> {
         data class QueueEntry(val node: HuffmanTreeNode, val orderId: Int)
 
@@ -297,21 +326,19 @@ object HuffmanSubtreeEngine {
         )
         var seq = 0
         scoredLeaves.forEach { s ->
-            pq.add(QueueEntry(toLeaf(s, tapCost = 2, isPromotedDirect = false), seq++))
+            pq.add(QueueEntry(toLeaf(s, tapCost = 2, isPromotedDirect = false, scale = scaleResolver(s)), seq++))
         }
 
         var subIdx = 1
         while (pq.size > targetBranchCount) {
             val excess = pq.size - targetBranchCount
-            // Take up to k=9 lowest-probability nodes (or just enough to reach target cleanly)
             val takeCount = (excess + 1).coerceIn(2, FOLDER_BRANCHING_K).coerceAtMost(pq.size)
             val merged = ArrayList<HuffmanTreeNode>(takeCount)
             repeat(takeCount) { merged.add(pq.poll()!!.node) }
 
-            // Demote leaf tapCost inside nested subtree from 2 -> 3 taps
             val adjustedChildren = merged.map { child ->
                 when (child) {
-                    is HuffmanTreeNode.LeafApp -> child.copy(tapCost = 3)
+                    is HuffmanTreeNode.LeafApp -> child.copy(tapCost = 3, visualScale = AppVisualScale.COMPACT)
                     is HuffmanTreeNode.SubtreeFolder -> child
                 }
             }.sortedByDescending { it.aggregateProbability }
@@ -333,7 +360,6 @@ object HuffmanSubtreeEngine {
             pq.add(QueueEntry(subFolder, seq++))
         }
 
-        // Order direct children: regular leaves by probability first, then nested subtrees at bottom-right
         return pq.map { it.node }.sortedWith(
             compareBy<HuffmanTreeNode> { it is HuffmanTreeNode.SubtreeFolder }
                 .thenByDescending { it.aggregateProbability }
@@ -367,7 +393,6 @@ object HuffmanSubtreeEngine {
                 )
             )
         } else if (orphanApps.size == 1) {
-            // Leave single orphan as-is if only 1 exists
             val single = clusters.first { it.apps.firstOrNull()?.componentKey == orphanApps.first().componentKey }
             kept.add(single)
         }
@@ -392,13 +417,11 @@ object HuffmanSubtreeEngine {
         val prevRank = HashMap<String, Int>(previousOrder.size)
         previousOrder.forEachIndexed { idx, k -> prevRank[k] = idx }
 
-        // Start from previous order for known items, appending new items sorted by probability
         val result = items.sortedWith(
             compareBy<T> { prevRank[keyOf(it)] ?: Int.MAX_VALUE }
                 .thenByDescending(probOf)
         ).toMutableList()
 
-        // Single-pass bubble-up only when a challenger decisively beats the incumbent (>= SWAP_MARGIN)
         var changed = true
         var guard = 0
         while (changed && guard < result.size * 2) {
@@ -419,10 +442,20 @@ object HuffmanSubtreeEngine {
         return result
     }
 
+    /**
+     * Pure Kotlin visual scale resolver for user-created Home App Folders (JUnit testable).
+     */
+    fun resolveScaleForUsage(launchCount: Int, maxFolderLaunches: Int): AppVisualScale = when {
+        launchCount >= 1 && maxFolderLaunches > 0 && launchCount >= max(1, (maxFolderLaunches * 0.55f).toInt()) -> AppVisualScale.LARGE
+        launchCount >= 1 -> AppVisualScale.MEDIUM
+        else -> AppVisualScale.COMPACT
+    }
+
     private fun toLeaf(
         scored: ScoredLauncherApp,
         tapCost: Int,
-        isPromotedDirect: Boolean
+        isPromotedDirect: Boolean,
+        scale: AppVisualScale
     ): HuffmanTreeNode.LeafApp {
         val p = scored.probability.coerceAtLeast(1e-5f)
         val bits = (-ln(p.toDouble()) / ln(2.0)).toFloat().coerceIn(0.5f, 12f)
@@ -432,7 +465,8 @@ object HuffmanSubtreeEngine {
             shannonBits = bits,
             tapCost = tapCost,
             badgeText = scored.badgeText,
-            isPromotedDirect = isPromotedDirect
+            isPromotedDirect = isPromotedDirect,
+            visualScale = scale
         )
     }
 

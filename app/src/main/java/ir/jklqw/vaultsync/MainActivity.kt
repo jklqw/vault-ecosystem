@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -201,7 +202,7 @@ class MainActivity : ComponentActivity() {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_USER_PRESENT)
             }
-            registerReceiver(screenLockReceiver, filter)
+            ContextCompat.registerReceiver(this, screenLockReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
 
         // Dynamic FLAG_SECURE is managed inside setContent based on VaultLockState
@@ -717,6 +718,7 @@ class MainActivity : ComponentActivity() {
                                     if (isVaultLocked) quickUnlockReason = "Unlock VaultSync to open Settings"
                                     else viewModel.openSettings()
                                 },
+                                onActivateStealthFocus = viewModel::activateStealthFocusMode,
                                 onLockOrUnlock = {
                                     if (isVaultLocked) quickUnlockReason = "Unlock VaultSync"
                                     else viewModel.lockVault()
@@ -772,6 +774,8 @@ class MainActivity : ComponentActivity() {
                                 promotionAlgorithm = AppPromotionAlgorithm.fromStored(state.serverConfig.appPromotionAlgorithm),
                                 treeStabilityMemory = state.treeStabilityMemory,
                                 onUpdateStabilityMemory = viewModel::persistTreeStabilityMemory,
+                                onChangePromotionAlgorithm = { algo -> viewModel.setAppPromotionAlgorithm(algo.name) },
+                                onResetTreeMemory = viewModel::resetTreeStabilityMemory,
                                 firewallRunning = firewallRunning,
                                 firewallBypassPackages = state.serverConfig.firewallBypassPackages,
                                 loadIcon = viewModel::loadAppIcon,

@@ -36,6 +36,7 @@ import ir.jklqw.vaultsync.core.drive.LocalFileKind
 import ir.jklqw.vaultsync.core.drive.LocalStorageLogic
 import ir.jklqw.vaultsync.ui.components.D2IconGlyph
 import ir.jklqw.vaultsync.core.launcher.AppPromotionAlgorithm
+import ir.jklqw.vaultsync.core.launcher.AppVisualScale
 import ir.jklqw.vaultsync.core.launcher.HuffmanSubtreeEngine
 import ir.jklqw.vaultsync.core.launcher.HuffmanTreeNode
 import ir.jklqw.vaultsync.core.launcher.StableTreeMemory
@@ -866,5 +867,32 @@ class CoreCodecsTest {
             probOf = { it.second }
         )
         assertEquals(listOf("B", "A"), decisiveCheck.map { it.first })
+    }
+
+    @Test
+    fun variableScaleInsideFoldersScalesFrequentAppsLargeAndRareAppsCompact() {
+        val nowMs = 1_798_220_000_000L
+        val recent = nowMs - 1_200_000L
+        val apps = listOf(
+            LauncherAppEntry("com.google.gm", ".Gm", "Gmail", launchCount = 22, lastLaunchedMs = recent),
+            LauncherAppEntry("com.google.maps", ".Maps", "Maps", launchCount = 3, lastLaunchedMs = recent),
+            LauncherAppEntry("com.google.docs", ".Docs", "Docs", launchCount = 0, lastLaunchedMs = 0L),
+            LauncherAppEntry("com.google.sheets", ".Sheets", "Sheets", launchCount = 0, lastLaunchedMs = 0L),
+            LauncherAppEntry("com.google.slides", ".Slides", "Slides", launchCount = 0, lastLaunchedMs = 0L)
+        )
+        val plan = HuffmanSubtreeEngine.buildPlan(apps, AppPromotionAlgorithm.BAYESIAN_DECAY, StableTreeMemory(), nowMs, 14)
+        // Gmail is mirrored in Root AND still remains inside Google folder as a LARGE hero!
+        assertTrue(plan.rootDirectApps.any { it.app.label == "Gmail" && it.visualScale == AppVisualScale.LARGE })
+        val google = plan.rootSubtrees.first { it.title == "Google" }
+        assertTrue(google.directLaunchHeroes.any { it.app.label == "Gmail" && it.visualScale == AppVisualScale.LARGE })
+        val mapsLeaf = google.children.filterIsInstance<HuffmanTreeNode.LeafApp>().first { it.app.label == "Maps" }
+        assertEquals(AppVisualScale.MEDIUM, mapsLeaf.visualScale)
+        val docsLeaf = google.children.filterIsInstance<HuffmanTreeNode.LeafApp>().first { it.app.label == "Docs" }
+        assertEquals(AppVisualScale.COMPACT, docsLeaf.visualScale)
+
+        // Home Folder usage scale helper
+        assertEquals(AppVisualScale.LARGE, HuffmanSubtreeEngine.resolveScaleForUsage(10, 12))
+        assertEquals(AppVisualScale.MEDIUM, HuffmanSubtreeEngine.resolveScaleForUsage(2, 12))
+        assertEquals(AppVisualScale.COMPACT, HuffmanSubtreeEngine.resolveScaleForUsage(0, 12))
     }
 }

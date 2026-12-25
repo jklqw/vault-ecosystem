@@ -186,6 +186,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 launcherApps = _state.value.launcherApps,
                 launcherWorkspace = manager.loadLauncherWorkspace(),
                 launcherPrivacy = manager.loadLauncherPrivacy(),
+                treeStabilityMemory = manager.loadTreeStabilityMemory(),
                 setupReadiness = inspectSetupReadiness(),
                 statusMessage = "قفل خودکار پس از عدم فعالیت فعال شد."
             )
@@ -618,6 +619,62 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = _state.value.copy(treeStabilityMemory = next)
     }
 
+    fun resetTreeStabilityMemory() {
+        val empty = StableTreeMemory()
+        manager.saveTreeStabilityMemory(empty)
+        _state.value = _state.value.copy(
+            treeStabilityMemory = empty,
+            statusMessage = "Huffman folder memory reset — layout recalculated fresh."
+        )
+    }
+
+    fun applyPureBlackBackground() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val wallpaperOk = runCatching {
+                val bmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(android.graphics.Color.BLACK)
+                android.app.WallpaperManager.getInstance(getApplication()).setBitmap(bmp)
+                true
+            }.getOrDefault(false)
+            val updated = manager.loadServerConfig().copy(
+                themeMode = "AMOLED",
+                wallpaperScrimAlpha = 0.85f,
+                blackBackgroundTipDismissed = true
+            )
+            manager.saveServerConfig(updated)
+            _state.value = _state.value.copy(
+                serverConfig = updated,
+                statusMessage = if (wallpaperOk) "پس‌زمینه مشکی مطلق (AMOLED + Wallpaper) اعمال شد ✓" else "تم مشکی AMOLED فعال شد ✓"
+            )
+        }
+    }
+
+    fun dismissBlackBackgroundTip() {
+        val updated = manager.loadServerConfig().copy(blackBackgroundTipDismissed = true)
+        manager.saveServerConfig(updated)
+        _state.value = _state.value.copy(serverConfig = updated)
+    }
+
+    fun activateStealthFocusMode() {
+        val ctx = getApplication<Application>()
+        val dash = _state.value.dashboardConfig
+        if (!dash.privacyBlurEnabled) {
+            val updatedDash = dash.copy(privacyBlurEnabled = true)
+            manager.saveDashboardConfig(updatedDash)
+            _state.value = _state.value.copy(dashboardConfig = updatedDash)
+        }
+        runCatching {
+            val am = ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+            am?.ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE
+        }
+        if (!_state.value.focusTimer.isRunning) {
+            toggleFocusTimer()
+        }
+        _state.value = _state.value.copy(
+            statusMessage = "Stealth Focus ON: Privacy Mask + Vibrate + 25m Timer."
+        )
+    }
+
     fun setAppPromotionAlgorithm(algoName: String) {
         val cfg = manager.loadServerConfig().copy(appPromotionAlgorithm = algoName)
         manager.saveServerConfig(cfg)
@@ -913,6 +970,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             launcherApps = _state.value.launcherApps,
             launcherWorkspace = manager.loadLauncherWorkspace(),
             launcherPrivacy = manager.loadLauncherPrivacy(),
+            treeStabilityMemory = manager.loadTreeStabilityMemory(),
             setupReadiness = inspectSetupReadiness(),
             statusMessage = "کلیدها از RAM پاک شدند و خزانه قفل شد."
         )
