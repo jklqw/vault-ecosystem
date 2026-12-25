@@ -102,3 +102,8 @@ We already implemented pure-Kotlin versions of T9 matching, vCard `.vcf`, iCalen
 - **Phase 5 (Messages / `FossifyOrg/Messages` patterns):** Modularized `MessengerScreen.kt` (76 KB -> `ui/screens/messages/*`), added English/Persian one-tap OTP extractor, Pin/Archive/Unread + swipe gestures, Dual-SIM `SubscriptionManager` selector in `SmsVaultManager`, scheduled SMS queue, in-thread search, and dedicated AI quick-start hub.
 - **Phase 6 (Phone / `FossifyOrg/Phone` patterns):** Modularized `PhoneScreen.kt` (`ui/screens/phone/*`), added consecutive call collapsing `(count)`, `All|Missed|In|Out` filters, alphabetical contacts with star favorites, `Favs` 2-column speed-dial tab, and Contact Detail Dialog with direct Call & SMS jump.
 - **Next Pending UI Phases:** Phase 7 (Workspace Hub: Notes, SyncBoard, Calendar, Bookmarks) & Phase 8 (Theme Modes Light/Dark/AMOLED, Final Polish & Audit).
+
+### UI Overhaul Sync Note (Phases 7–8 Completed — ALL 8 PHASES DONE)
+- **Phase 7 (Workspace Hub):** Upgraded `NotesScreen.kt` + `WorkspaceModels.kt` with interactive 7-column Calendar Month Grid + Day Agenda + `.ics` export, SyncBoard inline Markdown Preview, Memoir mood chips, and tag-filtered Bookmarks with one-tap URL copy.
+- **Phase 8 (Theme Modes & Final Audit):** Upgraded `Theme.kt` with `VaultThemeMode` (`AMOLED`, `DARK`, `LIGHT`) persisted via `AllowedServerConfig.themeMode` and selectable in `SettingsScreen.kt`. Added unit tests for all 8 phases in `CoreCodecsTest.kt`.
+- **Ready for local Gradle build:** Run `./gradlew assembleDebug testDebugUnitTest` on your machine.

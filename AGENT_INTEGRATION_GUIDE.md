@@ -396,7 +396,8 @@ Put the resulting Base64 string in **two places**:
 | `ui/screens/messages/*` (`MessagesThreadList`, `MessagesConversationView`, `MessagesNewChatScreen`, `MessagesIcons`) | Modular FossifyOrg/Messages-inspired UI: swipe Pin/Archive, one-tap OTP Copy, Dual-SIM selector, Schedule SMS, in-thread search, isolated AI hub | Extend MMS binary parsing |
 | `core/model/PhoneFossifyModels.kt` & `core/storage/PhonePrefsStore.kt` | Fossify Phone logic (smart consecutive call collapsing, call filters, alphabetical contacts, Favorites) | Add speed-dial slot numbers |
 | `ui/screens/phone/*` (`PhoneSubViews`, `PhoneComponents`) & `PhoneScreen.kt` | Modular Phone UI (`Recents | Contacts | Favs | Keypad`) + Contact Detail Dialog with Call/SMS jump | Extend live InCall audio routing |
-| `ui/screens/NotesScreen.kt` | MEMOIR, SyncBoard, Calendar, Bookmarks driven by Bottom Island `NotesSubTab` | Phase 7 workspace upgrade |
+| `core/model/WorkspaceModels.kt` & `ui/screens/NotesScreen.kt` | Workspace Hub: Memoir w/ mood chips, SyncBoard w/ Markdown preview, Fossify-style Calendar Month Grid + Agenda, Tag-filtered Bookmarks | Add bidirectional Android Calendar write-back if desired |
+| `ui/theme/Theme.kt` | Dynamic `VaultThemeMode` (`AMOLED`, `DARK`, `LIGHT`) persisted in `AllowedServerConfig` | Add Material You dynamic colors on Android 12+ if desired |
 | `modules/gallery/GalleryMediaProcessor.kt` | Native Android Bitmap resize (`ORIGINAL/HIGH/BALANCED/DATA_SAVER`), EXIF/GPS strip & 240px thumbnail | Add Media3 video transcoding (see `ANTIGRAVITY_HANDOFF.md`) |
 | `modules/contacts/VCardCodec.kt` | RFC 6350/vCard 3.0 `.vcf` export/import (Fossify Contacts / DAVx5 compatible) | Add vCard 4.0 photo embedding if needed |
 | `modules/calendar/ICalCodec.kt` | RFC 5545 iCalendar `.ics` export/import (Fossify Calendar / Etar compatible) | Add RRULE full recurrence export if needed |
@@ -443,5 +444,5 @@ When coordinating all repos, execute in this exact order:
 - [x] **Phase 4 — Drive Full File Manager** (`DriveFileModels.kt`, `DriveFileManagerView.kt`, `DriveGalleryView.kt`, encrypted folders, breadcrumbs, Grid/List, multi-select Move/Rename/Export/Delete, inline preview & transfer log)
 - [x] **Phase 5 — Messages Overhaul (FossifyOrg/Messages patterns)** (`MessagesMetaModels.kt`, `MessagesMetaStore.kt`, modular `ui/screens/messages/*`, Pin/Archive/Unread/Swipe, English & Persian one-tap OTP copy, Dual-SIM selector, Scheduled SMS, in-thread search & dedicated AI hub)
 - [x] **Phase 6 — Phone & Contacts Overhaul (FossifyOrg/Phone patterns)** (`PhoneFossifyModels.kt`, `PhonePrefsStore.kt`, modular `ui/screens/phone/*`, consecutive call collapsing, call filters, Favorites speed-dial grid, alphabetical Contacts & Contact Detail Dialog with SMS jump)
-- [ ] **Phase 7 — Workspace Hub (Notes, SyncBoard, Calendar, Bookmarks)** (month/agenda Calendar view, richer Markdown preview, pin-to-Overview)
-- [ ] **Phase 8 — Final Polish, Theme Modes (Light/Dark/AMOLED) & Full Audit**
+- [x] **Phase 7 — Workspace Hub (Notes, SyncBoard, Calendar, Bookmarks)** (`WorkspaceModels.kt`, `NotesScreen.kt` with Month Grid Calendar + Agenda, Markdown Preview, Mood Chips & Tag-filtered Bookmarks)
+- [x] **Phase 8 — Final Polish, Theme Modes (Light/Dark/AMOLED) & Full Audit** (`Theme.kt` dynamic `AMOLED|Dark|Light` modes in `SettingsScreen`, full JUnit test suite in `CoreCodecsTest.kt`, and complete docs sync)

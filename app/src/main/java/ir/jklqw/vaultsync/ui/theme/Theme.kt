@@ -2,19 +2,97 @@ package ir.jklqw.vaultsync.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
+enum class VaultThemeMode(val label: String) {
+    AMOLED("AMOLED"),
+    DARK("Dark"),
+    LIGHT("Light");
+
+    companion object {
+        fun fromStored(raw: String?): VaultThemeMode =
+            runCatching { valueOf(raw ?: "AMOLED") }.getOrDefault(AMOLED)
+    }
+}
+
+@Immutable
+data class VaultPalette(
+    val background: Color,
+    val cardSurface: Color,
+    val cardElevated: Color,
+    val islandSurface: Color,
+    val islandActivePill: Color,
+    val islandBorder: Color,
+    val hairline: Color,
+    val textPrimary: Color,
+    val textSecondary: Color
+)
+
+private val AmoledPalette = VaultPalette(
+    background = Color(0xFF000000),
+    cardSurface = Color(0xFF171719),
+    cardElevated = Color(0xFF202024),
+    islandSurface = Color(0xFF232327),
+    islandActivePill = Color(0xFF424248),
+    islandBorder = Color(0xFF323238),
+    hairline = Color(0xFF28282D),
+    textPrimary = Color(0xFFF5F5F7),
+    textSecondary = Color(0xFF98989F)
+)
+
+private val DarkSlatePalette = VaultPalette(
+    background = Color(0xFF0F1117),
+    cardSurface = Color(0xFF1A1D26),
+    cardElevated = Color(0xFF242834),
+    islandSurface = Color(0xFF222632),
+    islandActivePill = Color(0xFF3B4258),
+    islandBorder = Color(0xFF33394B),
+    hairline = Color(0xFF2B3040),
+    textPrimary = Color(0xFFF3F4F8),
+    textSecondary = Color(0xFF9CA3B5)
+)
+
+private val LightPalette = VaultPalette(
+    background = Color(0xFFF5F6FA),
+    cardSurface = Color(0xFFFFFFFF),
+    cardElevated = Color(0xFFECEEF5),
+    islandSurface = Color(0xFFFFFFFF),
+    islandActivePill = Color(0xFFE0E4F5),
+    islandBorder = Color(0xFFD5DAE8),
+    hairline = Color(0xFFE2E6F0),
+    textPrimary = Color(0xFF11131A),
+    textSecondary = Color(0xFF5A6072)
+)
+
+val LocalVaultPalette = staticCompositionLocalOf { AmoledPalette }
+
+/**
+ * Dynamic One UI color tokens that automatically reflect the active `VaultThemeMode`
+ * (`AMOLED`, `DARK`, or `LIGHT`) across all screens while preserving static accent colors.
+ */
 object OneUiColors {
-    val OledBlack = Color(0xFF000000)
-    val CardSurface = Color(0xFF171719)
-    val CardElevated = Color(0xFF202024)
-    val IslandSurface = Color(0xFF232327)
-    val IslandActivePill = Color(0xFF424248)
-    val IslandBorder = Color(0xFF323238)
-    val Hairline = Color(0xFF28282D)
-    val TextPrimary = Color(0xFFF5F5F7)
-    val TextSecondary = Color(0xFF98989F)
+    @Volatile
+    private var current: VaultPalette = AmoledPalette
+
+    internal fun apply(palette: VaultPalette) {
+        current = palette
+    }
+
+    val OledBlack: Color get() = current.background
+    val CardSurface: Color get() = current.cardSurface
+    val CardElevated: Color get() = current.cardElevated
+    val IslandSurface: Color get() = current.islandSurface
+    val IslandActivePill: Color get() = current.islandActivePill
+    val IslandBorder: Color get() = current.islandBorder
+    val Hairline: Color get() = current.hairline
+    val TextPrimary: Color get() = current.textPrimary
+    val TextSecondary: Color get() = current.textSecondary
+
     val CallOutgoingGreen = Color(0xFF34C759)
     val CallMissedRed = Color(0xFFFF453A)
     val CallIncomingGray = Color(0xFF9E9EA6)
@@ -25,24 +103,52 @@ object OneUiColors {
     val IncomingBubbleBg = Color(0xFF1E1E22)
 }
 
-private val OledDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF6366F1),
-    onPrimary = Color.White,
-    secondary = OneUiColors.AiAccent,
-    tertiary = OneUiColors.CallOutgoingGreen,
-    background = OneUiColors.OledBlack,
-    surface = OneUiColors.CardSurface,
-    surfaceVariant = OneUiColors.CardElevated,
-    onBackground = OneUiColors.TextPrimary,
-    onSurface = OneUiColors.TextPrimary,
-    onSurfaceVariant = OneUiColors.TextSecondary,
-    error = OneUiColors.CallMissedRed
-)
-
 @Composable
-fun VaultSyncTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = OledDarkColorScheme,
-        content = content
-    )
+fun VaultSyncTheme(
+    themeMode: VaultThemeMode = VaultThemeMode.AMOLED,
+    content: @Composable () -> Unit
+) {
+    val palette = when (themeMode) {
+        VaultThemeMode.AMOLED -> AmoledPalette
+        VaultThemeMode.DARK -> DarkSlatePalette
+        VaultThemeMode.LIGHT -> LightPalette
+    }
+    OneUiColors.apply(palette)
+
+    val colorScheme = if (themeMode == VaultThemeMode.LIGHT) {
+        lightColorScheme(
+            primary = Color(0xFF4F46E5),
+            onPrimary = Color.White,
+            secondary = OneUiColors.AiAccent,
+            tertiary = OneUiColors.CallOutgoingGreen,
+            background = palette.background,
+            surface = palette.cardSurface,
+            surfaceVariant = palette.cardElevated,
+            onBackground = palette.textPrimary,
+            onSurface = palette.textPrimary,
+            onSurfaceVariant = palette.textSecondary,
+            error = OneUiColors.CallMissedRed
+        )
+    } else {
+        darkColorScheme(
+            primary = Color(0xFF6366F1),
+            onPrimary = Color.White,
+            secondary = OneUiColors.AiAccent,
+            tertiary = OneUiColors.CallOutgoingGreen,
+            background = palette.background,
+            surface = palette.cardSurface,
+            surfaceVariant = palette.cardElevated,
+            onBackground = palette.textPrimary,
+            onSurface = palette.textPrimary,
+            onSurfaceVariant = palette.textSecondary,
+            error = OneUiColors.CallMissedRed
+        )
+    }
+
+    CompositionLocalProvider(LocalVaultPalette provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            content = content
+        )
+    }
 }

@@ -56,6 +56,7 @@ import ir.jklqw.vaultsync.core.network.TrafficAuditLog
 import ir.jklqw.vaultsync.core.network.TrafficVerdict
 import ir.jklqw.vaultsync.ui.VaultUiState
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
+import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
 
 private enum class SettingsCategory(val label: String) {
     SECURITY("Security"),
@@ -107,6 +108,7 @@ fun SettingsScreen(
     var stripExif by remember(cfg) { mutableStateOf(cfg.stripGalleryExif) }
     var wifiOnlyGallery by remember(cfg) { mutableStateOf(cfg.syncGalleryWifiOnly) }
     var autoLockMins by remember(cfg) { mutableIntStateOf(cfg.autoLockMinutes) }
+    var themeMode by remember(cfg) { mutableStateOf(VaultThemeMode.fromStored(cfg.themeMode)) }
     var showAppRules by remember { mutableStateOf(false) }
 
     val logs by TrafficAuditLog.entries.collectAsState()
@@ -132,7 +134,8 @@ fun SettingsScreen(
         stripGalleryExif = stripExif,
         syncGalleryWifiOnly = wifiOnlyGallery,
         autoLockMinutes = autoLockMins,
-        onboardingCompleted = cfg.onboardingCompleted
+        onboardingCompleted = cfg.onboardingCompleted,
+        themeMode = themeMode.name
     )
 
     Column(
@@ -258,6 +261,39 @@ fun SettingsScreen(
                                         ) {
                                             Text(
                                                 text = label,
+                                                color = if (active) OneUiColors.TextPrimary else OneUiColors.TextSecondary,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    "پوسته ظاهری (Theme Mode):",
+                                    color = OneUiColors.TextSecondary,
+                                    fontSize = 12.sp
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    VaultThemeMode.entries.forEach { mode ->
+                                        val active = themeMode == mode
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(if (active) OneUiColors.IslandActivePill else OneUiColors.CardElevated)
+                                                .clickable {
+                                                    themeMode = mode
+                                                    onSaveConfig(buildConfig().copy(themeMode = mode.name))
+                                                }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = mode.label,
                                                 color = if (active) OneUiColors.TextPrimary else OneUiColors.TextSecondary,
                                                 fontSize = 12.sp,
                                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal

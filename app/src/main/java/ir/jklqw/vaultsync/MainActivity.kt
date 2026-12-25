@@ -58,6 +58,7 @@ import ir.jklqw.vaultsync.ui.screens.PhoneScreen
 import ir.jklqw.vaultsync.ui.screens.UnlockVaultScreen
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 import ir.jklqw.vaultsync.ui.theme.VaultSyncTheme
+import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
 
 class MainActivity : ComponentActivity() {
 
@@ -123,8 +124,9 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            VaultSyncTheme {
-                val state by viewModel.state.collectAsState()
+            val state by viewModel.state.collectAsState()
+            val activeTheme = VaultThemeMode.fromStored(state.serverConfig.themeMode)
+            VaultSyncTheme(themeMode = activeTheme) {
                 val firewallRunning by VaultFirewallVpnService.isRunning.collectAsState()
 
                 if (state.lockState != VaultLockState.UNLOCKED) {

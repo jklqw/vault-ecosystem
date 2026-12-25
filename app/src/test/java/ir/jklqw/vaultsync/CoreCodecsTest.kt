@@ -14,7 +14,12 @@ import ir.jklqw.vaultsync.core.model.PhoneFossifyLogic
 import ir.jklqw.vaultsync.core.model.SmsVaultEntry
 import ir.jklqw.vaultsync.core.model.SyncBoardDocType
 import ir.jklqw.vaultsync.core.model.SyncBoardDocument
+import ir.jklqw.vaultsync.core.model.BookmarkItem
 import ir.jklqw.vaultsync.core.model.VaultDriveFolder
+import ir.jklqw.vaultsync.core.model.WorkspaceLogic
+import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
+import java.time.LocalDate
+import java.time.YearMonth
 import ir.jklqw.vaultsync.ui.navigation.MessagesSubTab
 import ir.jklqw.vaultsync.core.model.GadgetSize
 import ir.jklqw.vaultsync.core.model.GadgetType
@@ -296,5 +301,43 @@ class CoreCodecsTest {
 
         val missedOnly = PhoneFossifyLogic.filterCalls(calls, CallFilterType.MISSED, "")
         assertEquals(2, missedOnly.size)
+    }
+
+    @Test
+    fun workspaceLogicBuildsMonthGridFiltersBookmarksAndRendersMarkdown() {
+        val ym = YearMonth.of(2026, 12)
+        val events = listOf(
+            CalendarVaultEntry("e1", "Release", "", "2026-12-25", false, "10:00", "11:00", "")
+        )
+        val grid = WorkspaceLogic.buildMonthGrid(ym, events, today = LocalDate.of(2026, 12, 25))
+        assertEquals(0, grid.size % 7)
+        val dec25 = grid.first { it.dayKey == "2026-12-25" }
+        assertTrue(dec25.isToday)
+        assertEquals(1, dec25.eventCount)
+
+        val dayEvents = WorkspaceLogic.eventsForDayOrMonth(events, "2026-12-25", ym)
+        assertEquals(1, dayEvents.size)
+
+        val bmks = listOf(
+            BookmarkItem("b1", "Fossify", "https://github.com/FossifyOrg", listOf("oss", "android"), "", 1),
+            BookmarkItem("b2", "Drive", "https://drive.local", listOf("selfhost"), "", 1)
+        )
+        assertEquals(listOf("android", "oss", "selfhost"), WorkspaceLogic.collectBookmarkTags(bmks))
+        assertEquals(listOf("b1"), WorkspaceLogic.filterBookmarks(bmks, "oss", "").map { it.id })
+
+        val md = WorkspaceLogic.renderMarkdownPreviewLines("# Title
+- item 1
+**bold**")
+        assertEquals(3, md.size)
+        assertTrue(md[0].second)
+        assertEquals("• item 1", md[1].first)
+    }
+
+    @Test
+    fun themeModeParsesStoredValueSafely() {
+        assertEquals(VaultThemeMode.AMOLED, VaultThemeMode.fromStored(null))
+        assertEquals(VaultThemeMode.AMOLED, VaultThemeMode.fromStored("UNKNOWN"))
+        assertEquals(VaultThemeMode.DARK, VaultThemeMode.fromStored("DARK"))
+        assertEquals(VaultThemeMode.LIGHT, VaultThemeMode.fromStored("LIGHT"))
     }
 }

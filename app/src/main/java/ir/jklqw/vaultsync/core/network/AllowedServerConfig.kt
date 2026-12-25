@@ -22,7 +22,8 @@ data class AllowedServerConfig(
     val stripGalleryExif: Boolean = true,
     val syncGalleryWifiOnly: Boolean = true,
     val autoLockMinutes: Int = 5,
-    val onboardingCompleted: Boolean = false
+    val onboardingCompleted: Boolean = false,
+    val themeMode: String = "AMOLED"
 )
 
 class ServerConfigStore(context: Context) {
@@ -63,7 +64,8 @@ class ServerConfigStore(context: Context) {
             stripGalleryExif = prefs.getBoolean("strip_gallery_exif", true),
             syncGalleryWifiOnly = prefs.getBoolean("sync_gallery_wifi_only", true),
             autoLockMinutes = prefs.getInt("auto_lock_minutes", 5),
-            onboardingCompleted = prefs.getBoolean("onboarding_completed", false)
+            onboardingCompleted = prefs.getBoolean("onboarding_completed", false),
+            themeMode = prefs.getString("theme_mode", "AMOLED") ?: "AMOLED"
         )
     }
 
@@ -88,6 +90,7 @@ class ServerConfigStore(context: Context) {
             .putBoolean("sync_gallery_wifi_only", config.syncGalleryWifiOnly)
             .putInt("auto_lock_minutes", config.autoLockMinutes)
             .putBoolean("onboarding_completed", config.onboardingCompleted)
+            .putString("theme_mode", config.themeMode)
             .apply()
     }
 }
