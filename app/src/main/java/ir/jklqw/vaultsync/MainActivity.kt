@@ -58,7 +58,7 @@ import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherDoubleTapAction
 import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherSwipeDownAction
-import ir.jklqw.vaultsync.core.launcher.AppDrawerViewMode
+import ir.jklqw.vaultsync.core.launcher.AppPromotionAlgorithm
 import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
 import ir.jklqw.vaultsync.core.launcher.LauncherStyleLogic
 import ir.jklqw.vaultsync.core.launcher.VaultAppWidgetManager
@@ -765,8 +765,7 @@ class MainActivity : ComponentActivity() {
                                 privacyConfig = state.launcherPrivacy,
                                 notificationBadges = notificationBadges,
                                 iconShape = activeIconShape,
-                                drawerViewMode = AppDrawerViewMode.fromStored(state.serverConfig.drawerViewMode),
-                                onChangeViewMode = { m -> viewModel.setDrawerViewMode(m.name) },
+                                promotionAlgorithm = AppPromotionAlgorithm.fromStored(state.serverConfig.appPromotionAlgorithm),
                                 firewallRunning = firewallRunning,
                                 firewallBypassPackages = state.serverConfig.firewallBypassPackages,
                                 loadIcon = viewModel::loadAppIcon,

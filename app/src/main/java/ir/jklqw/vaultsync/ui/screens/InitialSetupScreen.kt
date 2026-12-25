@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.jklqw.vaultsync.core.launcher.AppPromotionAlgorithm
 import ir.jklqw.vaultsync.core.model.GalleryQualityPreset
 import ir.jklqw.vaultsync.core.network.AllowedServerConfig
 import ir.jklqw.vaultsync.ui.SetupReadiness
@@ -86,6 +87,7 @@ fun InitialSetupScreen(
     var stripExif by remember(config) { mutableStateOf(config.stripGalleryExif) }
     var wifiOnlyGallery by remember(config) { mutableStateOf(config.syncGalleryWifiOnly) }
     var autoLockMins by remember(config) { mutableIntStateOf(config.autoLockMinutes) }
+    var promoAlgo by remember(config) { mutableStateOf(AppPromotionAlgorithm.fromStored(config.appPromotionAlgorithm)) }
 
     var useMockDrive by remember(config) { mutableStateOf(config.useLocalMockDrive) }
     var driveUrl by remember(config) { mutableStateOf(config.driveBaseUrl) }
@@ -102,6 +104,7 @@ fun InitialSetupScreen(
         stripGalleryExif = stripExif,
         syncGalleryWifiOnly = wifiOnlyGallery,
         autoLockMinutes = autoLockMins,
+        appPromotionAlgorithm = promoAlgo.name,
         useLocalMockDrive = useMockDrive,
         driveBaseUrl = driveUrl.trim().ifBlank { config.driveBaseUrl },
         useLocalMockAi = useMockAi,
@@ -251,6 +254,8 @@ fun InitialSetupScreen(
                             2 -> QualityAndPrivacyStep(
                                 selectedQuality = galleryQuality,
                                 onSelectQuality = { galleryQuality = it },
+                                selectedAlgorithm = promoAlgo,
+                                onSelectAlgorithm = { promoAlgo = it },
                                 stripExif = stripExif,
                                 onToggleStripExif = { stripExif = it },
                                 wifiOnlyGallery = wifiOnlyGallery,
@@ -466,6 +471,8 @@ private fun MediaAndCalendarStep(
 private fun QualityAndPrivacyStep(
     selectedQuality: GalleryQualityPreset,
     onSelectQuality: (GalleryQualityPreset) -> Unit,
+    selectedAlgorithm: AppPromotionAlgorithm,
+    onSelectAlgorithm: (AppPromotionAlgorithm) -> Unit,
     stripExif: Boolean,
     onToggleStripExif: (Boolean) -> Unit,
     wifiOnlyGallery: Boolean,
@@ -473,6 +480,62 @@ private fun QualityAndPrivacyStep(
     autoLockMins: Int,
     onSelectAutoLock: (Int) -> Unit
 ) {
+    Text(
+        "الگوریتم هوشمند اولویت و بزرگ‌نمایی برنامه‌ها",
+        color = OneUiColors.TextPrimary,
+        fontSize = 13.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 2.dp)
+    )
+    AppPromotionAlgorithm.entries.forEach { algo ->
+        val selected = algo == selectedAlgorithm
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = if (selected) Color(0xFF1A1E36) else OneUiColors.CardSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else OneUiColors.IslandBorder,
+                    shape = RoundedCornerShape(18.dp)
+                )
+                .clickable { onSelectAlgorithm(algo) }
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = algo.titleFa,
+                        color = OneUiColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = algo.formulaTag,
+                        color = if (selected) MaterialTheme.colorScheme.primary else OneUiColors.TextSecondary,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = algo.descriptionFa,
+                    color = OneUiColors.TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
+        }
+    }
+
+    Spacer(Modifier.height(4.dp))
+
     Text(
         "کیفیت آپلود عکس‌های گالری",
         color = OneUiColors.TextPrimary,

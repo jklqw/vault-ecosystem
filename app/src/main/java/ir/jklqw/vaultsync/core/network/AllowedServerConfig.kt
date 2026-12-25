@@ -37,7 +37,7 @@ data class AllowedServerConfig(
     val edgePanelEnabled: Boolean = true,
     val biometricPasskeyEnabled: Boolean = true,
     val lockOnlyOnScreenOff: Boolean = true,
-    val drawerViewMode: String = "ECOSYSTEMS"
+    val appPromotionAlgorithm: String = "BAYESIAN_DECAY"
 )
 
 class ServerConfigStore(context: Context) {
@@ -94,7 +94,7 @@ class ServerConfigStore(context: Context) {
             edgePanelEnabled = prefs.getBoolean("launcher_edge_panel", true),
             biometricPasskeyEnabled = prefs.getBoolean("vault_biometric_passkey", true),
             lockOnlyOnScreenOff = prefs.getBoolean("vault_lock_only_screen_off", true),
-            drawerViewMode = prefs.getString("launcher_drawer_view_mode", "ECOSYSTEMS") ?: "ECOSYSTEMS"
+            appPromotionAlgorithm = prefs.getString("launcher_promo_algo", "BAYESIAN_DECAY") ?: "BAYESIAN_DECAY"
         )
     }
 
@@ -133,7 +133,7 @@ class ServerConfigStore(context: Context) {
             .putBoolean("launcher_edge_panel", config.edgePanelEnabled)
             .putBoolean("vault_biometric_passkey", config.biometricPasskeyEnabled)
             .putBoolean("vault_lock_only_screen_off", config.lockOnlyOnScreenOff)
-            .putString("launcher_drawer_view_mode", config.drawerViewMode)
+            .putString("launcher_promo_algo", config.appPromotionAlgorithm)
             .apply()
     }
 }

@@ -61,6 +61,7 @@ import ir.jklqw.vaultsync.core.network.TrafficVerdict
 import ir.jklqw.vaultsync.ui.VaultUiState
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 import ir.jklqw.vaultsync.core.launcher.LauncherDoubleTapAction
+import ir.jklqw.vaultsync.core.launcher.AppPromotionAlgorithm
 import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
 import ir.jklqw.vaultsync.core.launcher.LauncherSwipeDownAction
 import ir.jklqw.vaultsync.core.launcher.VaultDockMode
@@ -141,6 +142,7 @@ fun SettingsScreen(
     var edgePanelEnabled by remember(cfg) { mutableStateOf(cfg.edgePanelEnabled) }
     var biometricPasskeyEnabled by remember(cfg) { mutableStateOf(cfg.biometricPasskeyEnabled) }
     var lockOnlyOnScreenOff by remember(cfg) { mutableStateOf(cfg.lockOnlyOnScreenOff) }
+    var promoAlgo by remember(cfg) { mutableStateOf(AppPromotionAlgorithm.fromStored(cfg.appPromotionAlgorithm)) }
     var showAppRules by remember { mutableStateOf(false) }
 
     val logs by TrafficAuditLog.entries.collectAsState()
@@ -181,7 +183,7 @@ fun SettingsScreen(
         edgePanelEnabled = edgePanelEnabled,
         biometricPasskeyEnabled = biometricPasskeyEnabled,
         lockOnlyOnScreenOff = lockOnlyOnScreenOff,
-        drawerViewMode = cfg.drawerViewMode
+        appPromotionAlgorithm = promoAlgo.name
     )
 
     Column(
@@ -594,6 +596,56 @@ fun SettingsScreen(
                                             onSaveConfig(buildConfig().copy(edgePanelEnabled = it))
                                         }
                                     )
+                                }
+
+                                Text("الگوریتم هوشمند اولویت و بزرگ‌نمایی برنامه‌ها:", color = OneUiColors.TextSecondary, fontSize = 11.5.sp)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AppPromotionAlgorithm.entries.forEach { algo ->
+                                        val active = promoAlgo == algo
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(if (active) OneUiColors.AccentPrimary.copy(alpha = 0.18f) else OneUiColors.CardElevated)
+                                                .border(
+                                                    width = if (active) 1.2.dp else 0.8.dp,
+                                                    color = if (active) OneUiColors.AccentPrimary else OneUiColors.Hairline,
+                                                    shape = RoundedCornerShape(14.dp)
+                                                )
+                                                .clickable {
+                                                    promoAlgo = algo
+                                                    onSaveConfig(buildConfig().copy(appPromotionAlgorithm = algo.name))
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = algo.titleFa,
+                                                    color = if (active) OneUiColors.TextPrimary else OneUiColors.TextSecondary,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    text = algo.formulaTag,
+                                                    color = if (active) OneUiColors.AccentPrimary else OneUiColors.TextSecondary,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            Text(
+                                                text = algo.descriptionFa,
+                                                color = OneUiColors.TextSecondary,
+                                                fontSize = 10.5.sp,
+                                                lineHeight = 14.sp
+                                            )
+                                        }
+                                    }
                                 }
 
                                 Text("App Icon Shape:", color = OneUiColors.TextSecondary, fontSize = 11.5.sp)

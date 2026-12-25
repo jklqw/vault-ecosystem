@@ -591,10 +591,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setDrawerViewMode(modeName: String) {
-        val cfg = manager.loadServerConfig().copy(drawerViewMode = modeName)
+    fun setAppPromotionAlgorithm(algoName: String) {
+        val cfg = manager.loadServerConfig().copy(appPromotionAlgorithm = algoName)
         manager.saveServerConfig(cfg)
-        _state.value = _state.value.copy(serverConfig = cfg)
+        _state.value = _state.value.copy(
+            serverConfig = cfg,
+            statusMessage = "Smart App Ranking set to ${ir.jklqw.vaultsync.core.launcher.AppPromotionAlgorithm.fromStored(algoName).titleEn}."
+        )
     }
 
     fun addHomePage() {

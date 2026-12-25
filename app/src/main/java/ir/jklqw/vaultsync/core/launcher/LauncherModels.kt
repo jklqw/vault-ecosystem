@@ -12,7 +12,8 @@ data class LauncherAppEntry(
     val isWorkProfile: Boolean = false,
     val launchCount: Int = 0,
     val lastLaunchedMs: Long = 0L,
-    val category: AppCategory = AppCategory.TOOLS
+    val category: AppCategory = AppCategory.TOOLS,
+    val slotCounts: List<Int> = listOf(0, 0, 0, 0)
 ) {
     val componentKey: String
         get() = "$packageName/$activityName#$userSerial"

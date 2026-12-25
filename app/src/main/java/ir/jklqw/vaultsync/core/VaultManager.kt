@@ -398,7 +398,8 @@ class VaultManager(private val context: Context) {
                     wallpaperScrimAlpha = sc.wallpaperScrimAlpha,
                     accentPreset = sc.accentPreset,
                     nowBarEnabled = sc.nowBarEnabled,
-                    edgePanelEnabled = sc.edgePanelEnabled
+                    edgePanelEnabled = sc.edgePanelEnabled,
+                    appPromotionAlgorithm = sc.appPromotionAlgorithm
                 )
             )
                 .put("createdAt", now)
@@ -435,7 +436,8 @@ class VaultManager(private val context: Context) {
                     wallpaperScrimAlpha = bundle.wallpaperScrimAlpha,
                     accentPreset = bundle.accentPreset,
                     nowBarEnabled = bundle.nowBarEnabled,
-                    edgePanelEnabled = bundle.edgePanelEnabled
+                    edgePanelEnabled = bundle.edgePanelEnabled,
+                    appPromotionAlgorithm = bundle.appPromotionAlgorithm
                 )
             )
             true

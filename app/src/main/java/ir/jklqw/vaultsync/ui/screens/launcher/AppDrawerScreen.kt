@@ -7,8 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,8 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -43,16 +39,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -66,9 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ir.jklqw.vaultsync.core.launcher.AdaptiveFolderMode
-import ir.jklqw.vaultsync.core.launcher.AppCategory
-import ir.jklqw.vaultsync.core.launcher.AppCategoryEngine
-import ir.jklqw.vaultsync.core.launcher.AppDrawerViewMode
+import ir.jklqw.vaultsync.core.launcher.AppPromotionAlgorithm
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherAppsLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
@@ -76,12 +69,13 @@ import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyConfig
 import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherShortcutEntry
 import ir.jklqw.vaultsync.core.launcher.PackageNotificationBadge
+import ir.jklqw.vaultsync.core.launcher.ScoredLauncherApp
 import ir.jklqw.vaultsync.core.launcher.SmartAppFolder
 import ir.jklqw.vaultsync.core.launcher.SmartAppOrganizer
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalTime
 import kotlin.math.abs
 
 private val AppFallbackPalette = listOf(
@@ -98,11 +92,13 @@ internal fun appFallbackColor(label: String): Color =
     AppFallbackPalette[abs(label.hashCode()) % AppFallbackPalette.size]
 
 /**
- * Next-Gen VaultSync App Drawer with Smaller Crisp Icons & Adaptive Square 9-Slot (3×3) Smart Folders:
- * 1. `Brands` (Ecosystem Folders with square 3×3 9-slot containers that dynamically enlarge frequently used apps into 1-tap direct-launch tiles + Quick Access bar outside folders)
- * 2. `Huffman` (Frequency-coded prefix tree with compact icons + square 3×3 prefix buckets)
- * 3. `26 A–Z` (Compact 3-column square 3×3 folder tiles for every letter A..Z)
- * 4. `Grid` (Compact 4/5-col grid + Smart Category filter pills + right-edge A–Z scrubber)
+ * Single Unified Probabilistic Smart App Drawer (No mode-switcher clutter):
+ * - Automatically groups all apps into sleek Square 9-Slot (3×3) Smart Folders
+ * - Uses the user-selected probabilistic ranking algorithm (`Bayesian Decay`, `Circadian Bayes`,
+ *   `Huffman Entropy`, or `Frecency + UCB1`) to:
+ *     1) Elevate heavily used apps ABOVE the folders as enlarged 1-tap hero tiles
+ *     2) Enlarge standout apps INSIDE each square folder for direct 1-tap launch
+ *     3) Bubble the most probable folders to the top automatically
  */
 @Composable
 fun AppDrawerScreen(
@@ -113,8 +109,7 @@ fun AppDrawerScreen(
     privacyConfig: LauncherPrivacyConfig,
     notificationBadges: Map<String, PackageNotificationBadge>,
     iconShape: LauncherIconShape = LauncherIconShape.SQUIRCLE,
-    drawerViewMode: AppDrawerViewMode = AppDrawerViewMode.ECOSYSTEMS,
-    onChangeViewMode: (AppDrawerViewMode) -> Unit = {},
+    promotionAlgorithm: AppPromotionAlgorithm = AppPromotionAlgorithm.BAYESIAN_DECAY,
     firewallRunning: Boolean,
     firewallBypassPackages: Set<String>,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
@@ -133,14 +128,9 @@ fun AppDrawerScreen(
 ) {
     BackHandler(onBack = onClose)
 
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-
     var query by remember { mutableStateOf("") }
     var showHiddenVaultTab by remember { mutableStateOf(false) }
-    var selectedCategory by remember { mutableStateOf(AppCategory.ALL) }
-    var scrubbingLetter by remember { mutableStateOf<String?>(null) }
     var contextTarget by remember { mutableStateOf<LauncherAppEntry?>(null) }
     var expandedSmartFolder by remember { mutableStateOf<SmartAppFolder?>(null) }
 
@@ -162,35 +152,17 @@ fun AppDrawerScreen(
         }
     }
 
-    val topFrequentOutside = remember(apps, privacyConfig.hiddenPackages) {
-        LauncherAppsLogic.frequentApps(apps, hiddenPackages = privacyConfig.hiddenPackages, limit = 5)
+    val currentHour = remember { LocalTime.now().hour }
+    val drawerPlan = remember(visibleBase, promotionAlgorithm, currentHour) {
+        SmartAppOrganizer.buildUnifiedDrawerPlan(
+            apps = visibleBase,
+            algorithm = promotionAlgorithm,
+            nowMs = System.currentTimeMillis(),
+            currentHourOfDay = currentHour
+        )
     }
-    val gridFiltered = remember(visibleBase, selectedCategory, showHiddenVaultTab) {
-        if (showHiddenVaultTab) visibleBase else AppCategoryEngine.filterByCategory(visibleBase, selectedCategory)
-    }
-    val ecosystemFolders = remember(visibleBase) { SmartAppOrganizer.buildEcosystemFolders(visibleBase) }
-    val huffmanLayout = remember(visibleBase) { SmartAppOrganizer.buildHuffmanLayout(visibleBase) }
-    val azFolders = remember(visibleBase) { SmartAppOrganizer.buildAlphabetFolders(visibleBase) }
 
-    val activeMode = if (query.isNotBlank() || showHiddenVaultTab) AppDrawerViewMode.GRID else drawerViewMode
-
-    val grouped = remember(gridFiltered, query, showHiddenVaultTab) {
-        if (query.isBlank() && !showHiddenVaultTab) LauncherAppsLogic.groupAlphabetically(gridFiltered)
-        else if (showHiddenVaultTab) mapOf("Hidden in Vault (${gridFiltered.size})" to gridFiltered)
-        else mapOf("Results (${gridFiltered.size})" to gridFiltered)
-    }
-    val letters = remember(grouped, activeMode, query, showHiddenVaultTab) {
-        if (activeMode == AppDrawerViewMode.GRID && query.isBlank() && !showHiddenVaultTab) grouped.keys.toList() else emptyList()
-    }
-    val letterIndexMap = remember(grouped, letters) {
-        val map = LinkedHashMap<String, Int>()
-        var idx = 0
-        grouped.forEach { (letter, list) ->
-            map[letter] = idx
-            idx += 1 + list.chunked(safeCols).size
-        }
-        map
-    }
+    val showFlatResults = query.isNotBlank() || showHiddenVaultTab
 
     Surface(
         color = OneUiColors.OledBlack.copy(alpha = 0.97f),
@@ -201,7 +173,7 @@ fun AppDrawerScreen(
             .imePadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Search Pill + Hidden Vault Chip + Close
+            // Minimal Search Pill + Hidden Vault Chip + Close
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -288,516 +260,191 @@ fun AppDrawerScreen(
                 }
             }
 
-            // 4-Mode Modern View Switcher: Brands | Huffman | 26 A–Z | Grid
-            if (!showHiddenVaultTab && query.isBlank()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+            if (showFlatResults) {
+                // Clean Search or Hidden Vault Grid
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AppDrawerViewMode.entries.forEach { mode ->
-                        val active = drawerViewMode == mode
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (active) OneUiColors.AccentPrimary else OneUiColors.CardSurface)
-                                .border(1.dp, if (active) OneUiColors.AccentPrimary else OneUiColors.Hairline, RoundedCornerShape(14.dp))
-                                .clickable { onChangeViewMode(mode) }
-                                .padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = mode.label,
-                                color = if (active) Color.White else OneUiColors.TextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-            }
-
-            // Smart Category Strip (only in Grid mode)
-            if (activeMode == AppDrawerViewMode.GRID && !showHiddenVaultTab && query.isBlank()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AppCategory.entries.forEach { cat ->
-                        val active = cat == selectedCategory
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) OneUiColors.AccentPrimary.copy(alpha = 0.24f) else OneUiColors.CardSurface)
-                                .border(1.dp, if (active) OneUiColors.AccentPrimary else OneUiColors.Hairline, RoundedCornerShape(12.dp))
-                                .clickable { selectedCategory = cat }
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = cat.label,
-                                color = if (active) OneUiColors.AccentPrimary else OneUiColors.TextSecondary,
-                                fontSize = 10.5.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-            }
-
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (activeMode) {
-                    // ================================================================
-                    // MODE 1: BRAND & ECOSYSTEM ADAPTIVE SQUARE 9-SLOT FOLDERS
-                    // ================================================================
-                    AppDrawerViewMode.ECOSYSTEMS -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            // Outside-folder Direct Quick Access strip for user's most-used apps
-                            if (topFrequentOutside.isNotEmpty()) {
-                                item(key = "quick_outside_hdr") {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("Quick Access", color = OneUiColors.CallOutgoingGreen, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("Direct outside folders", color = OneUiColors.TextSecondary, fontSize = 10.sp)
-                                    }
-                                }
-                                item(key = "quick_outside_bar") {
-                                    Surface(
-                                        shape = RoundedCornerShape(22.dp),
-                                        color = OneUiColors.CardSurface,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                                            horizontalArrangement = Arrangement.SpaceEvenly
-                                        ) {
-                                            topFrequentOutside.forEach { app ->
-                                                AppIconTile(
-                                                    app = app,
-                                                    firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
-                                                    isBypassed = app.packageName in firewallBypassPackages,
-                                                    isAppLocked = app.packageName in privacyConfig.lockedPackages,
-                                                    notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[app.packageName]?.count ?: 0 else 0,
-                                                    iconShape = iconShape,
-                                                    iconSize = 38.dp,
-                                                    loadIcon = loadIcon,
-                                                    onClick = { onLaunchApp(app) },
-                                                    onLongClick = {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        contextTarget = app
-                                                    },
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            repeat((5 - topFrequentOutside.size).coerceAtLeast(0)) {
-                                                Spacer(Modifier.weight(1f))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            ecosystemFolders.chunked(2).forEachIndexed { idx, rowFolders ->
-                                item(key = "eco_row_$idx") {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        rowFolders.forEach { folder ->
-                                            AdaptiveSquareFolderCard(
-                                                folder = folder,
-                                                iconShape = iconShape,
-                                                loadIcon = loadIcon,
-                                                onLaunchApp = onLaunchApp,
-                                                onLongPressApp = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    contextTarget = it
-                                                },
-                                                onExpandFolder = { expandedSmartFolder = folder },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                        if (rowFolders.size == 1) Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                            item { Spacer(Modifier.height(18.dp)) }
-                        }
-                    }
-
-                    // ================================================================
-                    // MODE 2: HUFFMAN FREQUENCY PREFIX-CODE TREE
-                    // ================================================================
-                    AppDrawerViewMode.HUFFMAN -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            item {
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = OneUiColors.CardSurface,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(1.dp, OneUiColors.AccentPrimary.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("Huffman Frequency Tree", color = OneUiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                            Text("Frequent apps = shortest codes & 1-tap root access", color = OneUiColors.TextSecondary, fontSize = 10.sp)
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(OneUiColors.AccentPrimary.copy(alpha = 0.2f))
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = "Avg ${"%.1f".format(huffmanLayout.avgCodeLength)}b",
-                                                color = OneUiColors.AccentPrimary,
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (huffmanLayout.topTier.isNotEmpty()) {
-                                item {
-                                    Text("Priority Codes (1-Tap Root)", color = OneUiColors.CallOutgoingGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
-                                }
-                                item {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        huffmanLayout.topTier.forEach { item ->
-                                            Column(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(RoundedCornerShape(18.dp))
-                                                    .background(OneUiColors.CardSurface)
-                                                    .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                                                    .padding(vertical = 6.dp, horizontal = 3.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally
-                                            ) {
-                                                Text(item.bitCode, color = OneUiColors.CallOutgoingGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                                AppIconTile(
-                                                    app = item.app,
-                                                    firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
-                                                    isBypassed = item.app.packageName in firewallBypassPackages,
-                                                    isAppLocked = item.app.packageName in privacyConfig.lockedPackages,
-                                                    notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[item.app.packageName]?.count ?: 0 else 0,
-                                                    iconShape = iconShape,
-                                                    iconSize = 40.dp,
-                                                    loadIcon = loadIcon,
-                                                    onClick = { onLaunchApp(item.app) },
-                                                    onLongClick = {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        contextTarget = item.app
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (huffmanLayout.midTier.isNotEmpty()) {
-                                item {
-                                    Text("Mid-Frequency Branch", color = OneUiColors.SimBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
-                                }
-                                huffmanLayout.midTier.chunked(4).forEachIndexed { rIdx, rowList ->
-                                    item(key = "hmid_$rIdx") {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            rowList.forEach { item ->
-                                                Column(
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .clip(RoundedCornerShape(14.dp))
-                                                        .background(OneUiColors.CardSurface.copy(alpha = 0.7f))
-                                                        .padding(vertical = 3.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally
-                                                ) {
-                                                    Text(item.bitCode, color = OneUiColors.SimBlue, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
-                                                    AppIconTile(
-                                                        app = item.app,
-                                                        firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
-                                                        isBypassed = item.app.packageName in firewallBypassPackages,
-                                                        isAppLocked = item.app.packageName in privacyConfig.lockedPackages,
-                                                        notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[item.app.packageName]?.count ?: 0 else 0,
-                                                        iconShape = iconShape,
-                                                        iconSize = 36.dp,
-                                                        loadIcon = loadIcon,
-                                                        onClick = { onLaunchApp(item.app) },
-                                                        onLongClick = {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                            contextTarget = item.app
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                            repeat(4 - rowList.size) { Spacer(Modifier.weight(1f)) }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (huffmanLayout.buckets.isNotEmpty()) {
-                                item {
-                                    Text("Compressed Prefix Buckets (Square 3×3)", color = OneUiColors.AiAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
-                                }
-                                huffmanLayout.buckets.chunked(2).forEachIndexed { bIdx, rowBuckets ->
-                                    item(key = "hbucket_$bIdx") {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            rowBuckets.forEach { bucket ->
-                                                AdaptiveSquareFolderCard(
-                                                    folder = bucket,
-                                                    iconShape = iconShape,
-                                                    loadIcon = loadIcon,
-                                                    onLaunchApp = onLaunchApp,
-                                                    onLongPressApp = {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        contextTarget = it
-                                                    },
-                                                    onExpandFolder = { expandedSmartFolder = bucket },
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            if (rowBuckets.size == 1) Spacer(Modifier.weight(1f))
-                                        }
-                                    }
-                                }
-                            }
-                            item { Spacer(Modifier.height(18.dp)) }
-                        }
-                    }
-
-                    // ================================================================
-                    // MODE 3: 26 A–Z COMPACT SQUARE 9-SLOT FOLDERS
-                    // ================================================================
-                    AppDrawerViewMode.ALPHABET_26 -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(9.dp)
-                        ) {
-                            if (topFrequentOutside.isNotEmpty()) {
-                                item(key = "az_quick_outside") {
-                                    Surface(
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = OneUiColors.CardSurface,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp),
-                                            horizontalArrangement = Arrangement.SpaceEvenly
-                                        ) {
-                                            topFrequentOutside.forEach { app ->
-                                                AppIconTile(
-                                                    app = app,
-                                                    firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
-                                                    isBypassed = app.packageName in firewallBypassPackages,
-                                                    isAppLocked = app.packageName in privacyConfig.lockedPackages,
-                                                    notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[app.packageName]?.count ?: 0 else 0,
-                                                    iconShape = iconShape,
-                                                    iconSize = 36.dp,
-                                                    loadIcon = loadIcon,
-                                                    onClick = { onLaunchApp(app) },
-                                                    onLongClick = {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        contextTarget = app
-                                                    },
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            repeat((5 - topFrequentOutside.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
-                                        }
-                                    }
-                                }
-                            }
-
-                            azFolders.chunked(3).forEachIndexed { idx, rowFolders ->
-                                item(key = "az_row_$idx") {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        rowFolders.forEach { folder ->
-                                            AlphabetSquareFolderCard(
-                                                folder = folder,
-                                                iconShape = iconShape,
-                                                loadIcon = loadIcon,
-                                                onLaunchApp = onLaunchApp,
-                                                onLongPressApp = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    contextTarget = it
-                                                },
-                                                onExpandFolder = {
-                                                    if (folder.apps.size == 1) onLaunchApp(folder.apps.first())
-                                                    else expandedSmartFolder = folder
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                        repeat(3 - rowFolders.size) { Spacer(Modifier.weight(1f)) }
-                                    }
-                                }
-                            }
-                            item { Spacer(Modifier.height(18.dp)) }
-                        }
-                    }
-
-                    // ================================================================
-                    // MODE 4: COMPACT GRID + SMART CATEGORIES + A–Z SCRUBBER
-                    // ================================================================
-                    AppDrawerViewMode.GRID -> {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 14.dp,
-                                end = if (letters.size > 4) 30.dp else 14.dp,
-                                top = 4.dp,
-                                bottom = 28.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (gridFiltered.isEmpty()) {
-                                item(key = "empty_drawer") {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text("No matching apps", color = OneUiColors.TextPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                                        Spacer(Modifier.height(4.dp))
-                                        Text("Try a different name or package query.", color = OneUiColors.TextSecondary, fontSize = 12.sp)
-                                    }
-                                }
-                            } else {
-                                grouped.forEach { (letter, sectionApps) ->
-                                    item(key = "hdr_$letter") {
-                                        Text(
-                                            text = letter,
-                                            color = if (showHiddenVaultTab) OneUiColors.AiAccent else OneUiColors.TextSecondary,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(start = 8.dp, top = 4.dp)
-                                        )
-                                    }
-                                    sectionApps.chunked(safeCols).forEachIndexed { rowIdx, rowApps ->
-                                        item(key = "row_${letter}_$rowIdx") {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                rowApps.forEach { app ->
-                                                    AppIconTile(
-                                                        app = app,
-                                                        firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
-                                                        isBypassed = app.packageName in firewallBypassPackages,
-                                                        isAppLocked = app.packageName in privacyConfig.lockedPackages,
-                                                        notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[app.packageName]?.count ?: 0 else 0,
-                                                        iconShape = iconShape,
-                                                        iconSize = 42.dp,
-                                                        loadIcon = loadIcon,
-                                                        onClick = { onLaunchApp(app) },
-                                                        onLongClick = {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                            contextTarget = app
-                                                        },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                                repeat(safeCols - rowApps.size) { Spacer(Modifier.weight(1f)) }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (letters.size > 4) {
+                    if (visibleBase.isEmpty()) {
+                        item {
                             Column(
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .padding(end = 3.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(OneUiColors.CardSurface.copy(alpha = 0.78f))
-                                    .padding(vertical = 6.dp, horizontal = 3.dp)
-                                    .pointerInput(letters) {
-                                        detectVerticalDragGestures(
-                                            onDragEnd = { scrubbingLetter = null },
-                                            onDragCancel = { scrubbingLetter = null },
-                                            onVerticalDrag = { change, _ ->
-                                                val h = size.height.coerceAtLeast(1)
-                                                val frac = (change.position.y / h.toFloat()).coerceIn(0f, 0.999f)
-                                                val letter = letters[(frac * letters.size).toInt().coerceIn(0, letters.lastIndex)]
-                                                if (letter != scrubbingLetter) {
-                                                    scrubbingLetter = letter
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    letterIndexMap[letter]?.let { idx ->
-                                                        scope.launch { listState.scrollToItem(idx) }
-                                                    }
-                                                }
-                                            }
-                                        )
-                                    },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                letters.forEach { l ->
-                                    val active = l == scrubbingLetter
-                                    Text(
-                                        text = l,
-                                        color = if (active) OneUiColors.AccentPrimary else OneUiColors.TextSecondary,
-                                        fontSize = 9.5.sp,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                        modifier = Modifier
-                                            .clickable {
-                                                letterIndexMap[l]?.let { idx ->
-                                                    scope.launch { listState.scrollToItem(idx) }
-                                                }
-                                            }
-                                            .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                Text("No matching apps", color = OneUiColors.TextPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+                                Spacer(Modifier.height(4.dp))
+                                Text("Try another app name or package.", color = OneUiColors.TextSecondary, fontSize = 12.sp)
+                            }
+                        }
+                    } else {
+                        item {
+                            Text(
+                                text = if (showHiddenVaultTab) "Hidden in Vault (${visibleBase.size})" else "Matches (${visibleBase.size})",
+                                color = if (showHiddenVaultTab) OneUiColors.AiAccent else OneUiColors.TextSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+                        visibleBase.chunked(safeCols).forEachIndexed { rIdx, rowApps ->
+                            item(key = "flat_$rIdx") {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    rowApps.forEach { app ->
+                                        AppIconTile(
+                                            app = app,
+                                            firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
+                                            isBypassed = app.packageName in firewallBypassPackages,
+                                            isAppLocked = app.packageName in privacyConfig.lockedPackages,
+                                            notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[app.packageName]?.count ?: 0 else 0,
+                                            iconShape = iconShape,
+                                            iconSize = 42.dp,
+                                            loadIcon = loadIcon,
+                                            onClick = { onLaunchApp(app) },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                contextTarget = app
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat(safeCols - rowApps.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // ====================================================================
+                // UNIFIED PROBABILISTIC SMART FOLDERS VIEW
+                // ====================================================================
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // 1. Enlarged Hero Promoted Apps (Statistically high probability -> elevated & enlarged!)
+                    if (drawerPlan.heroPromoted.isNotEmpty()) {
+                        item(key = "hero_promo_hdr") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Top Predicted", color = OneUiColors.AccentPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text(promotionAlgorithm.titleEn, color = OneUiColors.TextSecondary, fontSize = 10.sp)
+                            }
+                        }
+                        item(key = "hero_promo_row") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                drawerPlan.heroPromoted.forEach { scored ->
+                                    PromotedHeroAppCard(
+                                        scored = scored,
+                                        iconShape = iconShape,
+                                        firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
+                                        isBypassed = scored.app.packageName in firewallBypassPackages,
+                                        isAppLocked = scored.app.packageName in privacyConfig.lockedPackages,
+                                        notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[scored.app.packageName]?.count ?: 0 else 0,
+                                        loadIcon = loadIcon,
+                                        onClick = { onLaunchApp(scored.app) },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            contextTarget = scored.app
+                                        },
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
+                                repeat((4 - drawerPlan.heroPromoted.size).coerceAtLeast(0)) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
+                    }
 
-                        scrubbingLetter?.let { letter ->
-                            Box(
+                    // 2. Rising / Secondary Direct-Access Strip (compact 36.dp icons outside folders)
+                    if (drawerPlan.risingPromoted.isNotEmpty()) {
+                        item(key = "rising_promo_bar") {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = OneUiColors.CardSurface,
                                 modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(64.dp)
-                                    .clip(CircleShape)
-                                    .background(OneUiColors.AccentPrimary.copy(alpha = 0.92f)),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .border(1.dp, OneUiColors.Hairline, RoundedCornerShape(20.dp))
                             ) {
-                                Text(letter, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    drawerPlan.risingPromoted.forEach { scored ->
+                                        AppIconTile(
+                                            app = scored.app,
+                                            firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
+                                            isBypassed = scored.app.packageName in firewallBypassPackages,
+                                            isAppLocked = scored.app.packageName in privacyConfig.lockedPackages,
+                                            notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[scored.app.packageName]?.count ?: 0 else 0,
+                                            iconShape = iconShape,
+                                            iconSize = 36.dp,
+                                            loadIcon = loadIcon,
+                                            onClick = { onLaunchApp(scored.app) },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                contextTarget = scored.app
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat((5 - drawerPlan.risingPromoted.size).coerceAtLeast(0)) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
                             }
                         }
+                    }
+
+                    // 3. Unified 2-Column Adaptive Square 9-Slot (3×3) Smart Folders
+                    drawerPlan.folders.chunked(2).forEachIndexed { idx, rowFolders ->
+                        item(key = "smart_fld_row_$idx") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                rowFolders.forEach { folder ->
+                                    AdaptiveSquareFolderCard(
+                                        folder = folder,
+                                        scoresByKey = drawerPlan.scoresByKey,
+                                        iconShape = iconShape,
+                                        loadIcon = loadIcon,
+                                        onLaunchApp = onLaunchApp,
+                                        onLongPressApp = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            contextTarget = it
+                                        },
+                                        onExpandFolder = { expandedSmartFolder = folder },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (rowFolders.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    // Subtle Algorithm Footer (zero clutter at top)
+                    item(key = "algo_footer") {
+                        Text(
+                            text = "Adaptive Engine: ${promotionAlgorithm.titleEn} (${promotionAlgorithm.formulaTag}) • Change in Settings",
+                            color = OneUiColors.TextSecondary.copy(alpha = 0.65f),
+                            fontSize = 10.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp, bottom = 18.dp)
+                        )
                     }
                 }
             }
@@ -878,15 +525,77 @@ fun AppDrawerScreen(
 }
 
 /**
- * Adaptive Square (`aspectRatio(1f)`) 9-Slot Folder Card:
- * - Default (unused): crisp 3×3 square grid of 9 small square icons (tap opens folder)
- * - 1 frequently used app (`launchCount >= 2`): Top-Left 2×2 enlarged direct-launch hero + 5 compact slots around it (4+5 = 9 exact cells)
- * - 2+ frequently used apps: Up to 3 enlarged direct-launch tiles in a 2×2 macro square + bottom-right 2×2 mini preview cluster
+ * Enlarged Promoted Hero Card displayed above Smart Folders when an app's predicted probability
+ * crosses the active algorithm's threshold.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PromotedHeroAppCard(
+    scored: ScoredLauncherApp,
+    iconShape: LauncherIconShape,
+    firewallRunning: Boolean,
+    isBypassed: Boolean,
+    isAppLocked: Boolean,
+    notificationCount: Int,
+    loadIcon: (LauncherAppEntry) -> ImageBitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = remember(scored.app.label) { appFallbackColor(scored.app.label) }
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = OneUiColors.CardSurface,
+        modifier = modifier
+            .border(1.dp, OneUiColors.AccentPrimary.copy(alpha = 0.42f), RoundedCornerShape(22.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(accent.copy(alpha = 0.14f), Color.Transparent)
+                    )
+                )
+                .padding(top = 6.dp, bottom = 5.dp, start = 4.dp, end = 4.dp)
+        ) {
+            if (scored.badgeText.isNotEmpty()) {
+                Text(
+                    text = scored.badgeText,
+                    color = OneUiColors.AccentPrimary,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 4.dp)
+                )
+            }
+            AppIconTile(
+                app = scored.app,
+                firewallRunning = firewallRunning,
+                isBypassed = isBypassed,
+                isAppLocked = isAppLocked,
+                notificationCount = notificationCount,
+                iconShape = iconShape,
+                iconSize = 48.dp,
+                loadIcon = loadIcon,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                modifier = Modifier.align(Alignment.Center).padding(top = 6.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Adaptive Square (`aspectRatio(1f)`) 9-Slot Folder Card powered by the active probability algorithm.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AdaptiveSquareFolderCard(
     folder: SmartAppFolder,
+    scoresByKey: Map<String, ScoredLauncherApp>,
     iconShape: LauncherIconShape,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
     onLaunchApp: (LauncherAppEntry) -> Unit,
@@ -895,7 +604,9 @@ private fun AdaptiveSquareFolderCard(
     modifier: Modifier = Modifier
 ) {
     val accent = Color(folder.accentHex)
-    val layout = remember(folder.apps) { SmartAppOrganizer.computeAdaptiveFolderLayout(folder.apps) }
+    val layout = remember(folder.apps, scoresByKey) {
+        SmartAppOrganizer.computeAdaptiveFolderLayout(folder.apps, scoresByKey = scoresByKey)
+    }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -907,7 +618,6 @@ private fun AdaptiveSquareFolderCard(
             modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Compact Folder Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -957,7 +667,6 @@ private fun AdaptiveSquareFolderCard(
                     .padding(7.dp)
             ) {
                 when (layout.mode) {
-                    // 3×3 Uniform Square Grid (9 compact square icons)
                     AdaptiveFolderMode.UNIFORM_3X3 -> {
                         Column(
                             modifier = Modifier
@@ -976,7 +685,6 @@ private fun AdaptiveSquareFolderCard(
                                             OverflowSquareTile(
                                                 count = layout.overflowCount,
                                                 accent = accent,
-                                                iconShape = iconShape,
                                                 onClick = onExpandFolder,
                                                 modifier = Modifier.weight(1f).fillMaxHeight()
                                             )
@@ -999,7 +707,6 @@ private fun AdaptiveSquareFolderCard(
                         }
                     }
 
-                    // 1 Promoted Hero (Top-Left 2×2 Direct-Launch) + 5 Compact 1×1 Slots (Right col 2 + Bottom row 3)
                     AdaptiveFolderMode.ONE_HERO_2X2 -> {
                         val hero = layout.promotedHeroes.first()
                         val minis = layout.secondaryApps
@@ -1007,7 +714,6 @@ private fun AdaptiveSquareFolderCard(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            // Top 2 rows (weight 2f): Left 2 cols = Hero 2×2, Right 1 col = 2 stacked mini icons
                             Row(
                                 modifier = Modifier.fillMaxWidth().weight(2f),
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1041,7 +747,6 @@ private fun AdaptiveSquareFolderCard(
                                     }
                                 }
                             }
-                            // Bottom row (weight 1f): 3 compact slots (last becomes +N if overflow)
                             Row(
                                 modifier = Modifier.fillMaxWidth().weight(1f),
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1051,7 +756,6 @@ private fun AdaptiveSquareFolderCard(
                                         OverflowSquareTile(
                                             count = layout.overflowCount,
                                             accent = accent,
-                                            iconShape = iconShape,
                                             onClick = onExpandFolder,
                                             modifier = Modifier.weight(1f).fillMaxHeight()
                                         )
@@ -1073,7 +777,6 @@ private fun AdaptiveSquareFolderCard(
                         }
                     }
 
-                    // 2+ Promoted Heroes: 2×2 Macro Square (up to 3 Enlarged Direct-Launch Tiles + Bottom-Right 2×2 Mini Cluster)
                     AdaptiveFolderMode.MULTI_HERO_SPLIT -> {
                         val h0 = layout.promotedHeroes.getOrNull(0)
                         val h1 = layout.promotedHeroes.getOrNull(1)
@@ -1084,7 +787,6 @@ private fun AdaptiveSquareFolderCard(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            // Top half: 2 Large Direct-Launch Promoted Apps
                             Row(
                                 modifier = Modifier.fillMaxWidth().weight(1f),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1111,7 +813,6 @@ private fun AdaptiveSquareFolderCard(
                                 )
                             }
 
-                            // Bottom half: 3rd Large Direct-Launch App (if 3 promoted) + 2×2 Mini Cluster to expand folder
                             Row(
                                 modifier = Modifier.fillMaxWidth().weight(1f),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1128,7 +829,6 @@ private fun AdaptiveSquareFolderCard(
                                         modifier = Modifier.weight(1f).fillMaxHeight()
                                     )
                                 } else {
-                                    // If exactly 2 promoted apps, show top remaining app in bottom-left or empty expand
                                     val third = minis.firstOrNull()
                                     SquareAppGlyphSlot(
                                         app = third,
@@ -1142,7 +842,6 @@ private fun AdaptiveSquareFolderCard(
                                     )
                                 }
 
-                                // Bottom-Right 2×2 Mini Cluster (tap opens full folder)
                                 val clusterList = if (h2 != null) minis else minis.drop(1)
                                 Box(
                                     modifier = Modifier
@@ -1251,7 +950,6 @@ private fun SquareAppGlyphSlot(
 private fun OverflowSquareTile(
     count: Int,
     accent: Color,
-    iconShape: LauncherIconShape,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1264,125 +962,6 @@ private fun OverflowSquareTile(
         contentAlignment = Alignment.Center
     ) {
         Text("+$count", color = accent, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-    }
-}
-
-/**
- * Compact 3-Column Square 9-Slot (3×3) Folder Tile for the 26 A–Z mode.
- * Also supports adaptive direct-launch promotion if an app in that letter is heavily used!
- */
-@Composable
-private fun AlphabetSquareFolderCard(
-    folder: SmartAppFolder,
-    iconShape: LauncherIconShape,
-    loadIcon: (LauncherAppEntry) -> ImageBitmap?,
-    onLaunchApp: (LauncherAppEntry) -> Unit,
-    onLongPressApp: (LauncherAppEntry) -> Unit,
-    onExpandFolder: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val accent = Color(folder.accentHex)
-    val layout = remember(folder.apps) { SmartAppOrganizer.computeAdaptiveFolderLayout(folder.apps) }
-
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = OneUiColors.CardSurface,
-        modifier = modifier
-            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
-            .clickable(onClick = onExpandFolder)
-    ) {
-        Column(
-            modifier = Modifier.padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(folder.title, color = accent, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-                Text(folder.subtitle, color = OneUiColors.TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-
-            // Square 1:1 3×3 (9-slot) container
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(Color.White.copy(alpha = 0.03f))
-                    .padding(4.dp)
-            ) {
-                if (layout.mode == AdaptiveFolderMode.ONE_HERO_2X2 || layout.mode == AdaptiveFolderMode.MULTI_HERO_SPLIT) {
-                    val hero = layout.promotedHeroes.first()
-                    val rest = folder.apps.filterNot { it.componentKey == hero.componentKey }
-                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth().weight(2f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            SquareAppGlyphSlot(
-                                app = hero,
-                                iconShape = iconShape,
-                                loadIcon = loadIcon,
-                                directLaunch = true,
-                                accent = accent,
-                                onClick = { onLaunchApp(hero) },
-                                onLongClick = { onLongPressApp(hero) },
-                                modifier = Modifier.weight(2f).fillMaxHeight()
-                            )
-                            Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                for (i in 0..1) {
-                                    SquareAppGlyphSlot(
-                                        app = rest.getOrNull(i),
-                                        iconShape = iconShape,
-                                        loadIcon = loadIcon,
-                                        directLaunch = false,
-                                        accent = accent,
-                                        onClick = onExpandFolder,
-                                        onLongClick = {},
-                                        modifier = Modifier.fillMaxWidth().weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                        Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            for (i in 2..4) {
-                                SquareAppGlyphSlot(
-                                    app = rest.getOrNull(i),
-                                    iconShape = iconShape,
-                                    loadIcon = loadIcon,
-                                    directLaunch = false,
-                                    accent = accent,
-                                    onClick = onExpandFolder,
-                                    onLongClick = {},
-                                    modifier = Modifier.weight(1f).fillMaxHeight()
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    val preview = folder.apps.take(9)
-                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        for (r in 0..2) {
-                            Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                for (c in 0..2) {
-                                    val app = preview.getOrNull(r * 3 + c)
-                                    SquareAppGlyphSlot(
-                                        app = app,
-                                        iconShape = iconShape,
-                                        loadIcon = loadIcon,
-                                        directLaunch = false,
-                                        accent = accent,
-                                        onClick = onExpandFolder,
-                                        onLongClick = {},
-                                        modifier = Modifier.weight(1f).fillMaxHeight()
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1424,7 +1003,7 @@ private fun SmartFolderExpandDialog(
                 ) {
                     Column {
                         Text(folder.title, color = OneUiColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("${folder.apps.size} apps • Most used apps auto-promote outside", color = accent, fontSize = 11.sp)
+                        Text("${folder.apps.size} apps • High-probability apps auto-promote", color = accent, fontSize = 11.sp)
                     }
                     Box(
                         modifier = Modifier

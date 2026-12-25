@@ -13,7 +13,8 @@ data class LauncherBackupBundle(
     val wallpaperScrimAlpha: Float = 0.42f,
     val accentPreset: String = "INDIGO_NEBULA",
     val nowBarEnabled: Boolean = true,
-    val edgePanelEnabled: Boolean = true
+    val edgePanelEnabled: Boolean = true,
+    val appPromotionAlgorithm: String = "BAYESIAN_DECAY"
 )
 
 /**
@@ -42,6 +43,7 @@ object LauncherBackupCodec {
             .put("accentPreset", bundle.accentPreset)
             .put("nowBarEnabled", bundle.nowBarEnabled)
             .put("edgePanelEnabled", bundle.edgePanelEnabled)
+            .put("appPromotionAlgorithm", bundle.appPromotionAlgorithm)
     }
 
     fun decode(obj: JSONObject): LauncherBackupBundle? {
@@ -66,7 +68,8 @@ object LauncherBackupCodec {
             wallpaperScrimAlpha = LauncherStyleLogic.clampScrimAlpha(obj.optDouble("wallpaperScrimAlpha", 0.42).toFloat()),
             accentPreset = obj.optString("accentPreset", "INDIGO_NEBULA"),
             nowBarEnabled = obj.optBoolean("nowBarEnabled", true),
-            edgePanelEnabled = obj.optBoolean("edgePanelEnabled", true)
+            edgePanelEnabled = obj.optBoolean("edgePanelEnabled", true),
+            appPromotionAlgorithm = obj.optString("appPromotionAlgorithm", "BAYESIAN_DECAY")
         )
     }
 
@@ -91,7 +94,8 @@ object LauncherBackupCodec {
             "wallpaperScrimAlpha" to LauncherStyleLogic.clampScrimAlpha(bundle.wallpaperScrimAlpha).toString(),
             "accentPreset" to bundle.accentPreset,
             "nowBarEnabled" to bundle.nowBarEnabled.toString(),
-            "edgePanelEnabled" to bundle.edgePanelEnabled.toString()
+            "edgePanelEnabled" to bundle.edgePanelEnabled.toString(),
+            "appPromotionAlgorithm" to bundle.appPromotionAlgorithm
         )
     }
 
@@ -122,7 +126,8 @@ object LauncherBackupCodec {
             wallpaperScrimAlpha = LauncherStyleLogic.clampScrimAlpha(map["wallpaperScrimAlpha"]?.toFloatOrNull() ?: 0.42f),
             accentPreset = map["accentPreset"].orEmpty().ifBlank { "INDIGO_NEBULA" },
             nowBarEnabled = map["nowBarEnabled"]?.toBooleanStrictOrNull() ?: true,
-            edgePanelEnabled = map["edgePanelEnabled"]?.toBooleanStrictOrNull() ?: true
+            edgePanelEnabled = map["edgePanelEnabled"]?.toBooleanStrictOrNull() ?: true,
+            appPromotionAlgorithm = map["appPromotionAlgorithm"].orEmpty().ifBlank { "BAYESIAN_DECAY" }
         )
     }
 

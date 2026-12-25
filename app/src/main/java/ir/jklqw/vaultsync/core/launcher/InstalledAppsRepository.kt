@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.time.LocalTime
 
 /**
  * Native Android `LauncherApps` repository (0 external libraries, 0 trackers):
@@ -100,6 +101,12 @@ class InstalledAppsRepository(context: Context) {
                 val key = "$pkg/$act#$serial"
                 val count = usagePrefs.getInt("cnt_$key", 0)
                 val lastMs = usagePrefs.getLong("ts_$key", 0L)
+                val slots = listOf(
+                    usagePrefs.getInt("slot0_$key", 0),
+                    usagePrefs.getInt("slot1_$key", 0),
+                    usagePrefs.getInt("slot2_$key", 0),
+                    usagePrefs.getInt("slot3_$key", 0)
+                )
                 val appLabel = info.label?.toString()?.trim()?.ifBlank { pkg } ?: pkg
                 val androidCat = runCatching { info.applicationInfo.category }.getOrDefault(AppCategoryEngine.ANDROID_CAT_UNDEFINED)
                 result.add(
@@ -111,7 +118,8 @@ class InstalledAppsRepository(context: Context) {
                         isWorkProfile = isWork,
                         launchCount = count,
                         lastLaunchedMs = lastMs,
-                        category = AppCategoryEngine.classify(pkg, appLabel, androidCat)
+                        category = AppCategoryEngine.classify(pkg, appLabel, androidCat),
+                        slotCounts = slots
                     )
                 )
             }
@@ -229,13 +237,22 @@ class InstalledAppsRepository(context: Context) {
     private fun recordLaunch(componentKey: String) {
         val nextCnt = usagePrefs.getInt("cnt_$componentKey", 0) + 1
         val now = System.currentTimeMillis()
+        val slot = SmartAppOrganizer.hourToTimeSlot(LocalTime.now().hour)
+        val slotKey = "slot${slot}_$componentKey"
+        val nextSlotCnt = usagePrefs.getInt(slotKey, 0) + 1
         usagePrefs.edit()
             .putInt("cnt_$componentKey", nextCnt)
             .putLong("ts_$componentKey", now)
+            .putInt(slotKey, nextSlotCnt)
             .apply()
         _apps.value = _apps.value.map { app ->
             if (app.componentKey == componentKey) {
-                app.copy(launchCount = nextCnt, lastLaunchedMs = now)
+                val updatedSlots = app.slotCounts.toMutableList().let { list ->
+                    while (list.size < 4) list.add(0)
+                    list[slot] = nextSlotCnt
+                    list.toList()
+                }
+                app.copy(launchCount = nextCnt, lastLaunchedMs = now, slotCounts = updatedSlots)
             } else app
         }
     }

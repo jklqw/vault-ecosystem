@@ -35,7 +35,7 @@ import ir.jklqw.vaultsync.core.launcher.UniversalSearchEngine
 import ir.jklqw.vaultsync.core.drive.LocalFileKind
 import ir.jklqw.vaultsync.core.drive.LocalStorageLogic
 import ir.jklqw.vaultsync.ui.components.D2IconGlyph
-import ir.jklqw.vaultsync.core.launcher.AppDrawerViewMode
+import ir.jklqw.vaultsync.core.launcher.AppPromotionAlgorithm
 import ir.jklqw.vaultsync.core.launcher.AdaptiveFolderMode
 import ir.jklqw.vaultsync.core.launcher.SmartAppOrganizer
 import ir.jklqw.vaultsync.core.launcher.VaultDockMode
@@ -687,33 +687,58 @@ class CoreCodecsTest {
     }
 
     @Test
-    fun smartAppOrganizerBuildsBrandClustersHuffmanPrefixTreeAnd26AzFolders() {
+    fun probabilisticPromotionAlgorithmsScoreRankAndPromoteAppsAcrossAllFourEngines() {
+        val nowMs = 1_798_220_000_000L
+        val oneHourAgo = nowMs - 3_600_000L
+        val tenDaysAgo = nowMs - 240L * 3_600_000L
+
         val apps = listOf(
-            LauncherAppEntry("com.google.android.gm", ".Gm", "Gmail", launchCount = 25, lastLaunchedMs = 5000L),
-            LauncherAppEntry("com.google.android.apps.maps", ".Maps", "Maps", launchCount = 12, lastLaunchedMs = 4000L),
-            LauncherAppEntry("com.samsung.android.calendar", ".Cal", "Samsung Cal", launchCount = 6, lastLaunchedMs = 3000L),
-            LauncherAppEntry("org.telegram.messenger", ".Tg", "Telegram", launchCount = 40, lastLaunchedMs = 6000L),
-            LauncherAppEntry("com.whatsapp", ".Wa", "WhatsApp", launchCount = 18, lastLaunchedMs = 4500L),
+            LauncherAppEntry(
+                "org.telegram.messenger", ".Tg", "Telegram",
+                launchCount = 35, lastLaunchedMs = oneHourAgo,
+                slotCounts = listOf(2, 8, 10, 15) // night-heavy
+            ),
+            LauncherAppEntry(
+                "com.google.android.gm", ".Gm", "Gmail",
+                launchCount = 24, lastLaunchedMs = oneHourAgo,
+                slotCounts = listOf(18, 4, 2, 0) // morning-heavy
+            ),
+            LauncherAppEntry(
+                "com.google.android.apps.maps", ".Maps", "Maps",
+                launchCount = 14, lastLaunchedMs = tenDaysAgo, // stale app
+                slotCounts = listOf(3, 5, 4, 2)
+            ),
+            LauncherAppEntry("com.samsung.android.calendar", ".Cal", "Samsung Cal", launchCount = 3, lastLaunchedMs = oneHourAgo),
+            LauncherAppEntry("com.whatsapp", ".Wa", "WhatsApp", launchCount = 1, lastLaunchedMs = oneHourAgo),
             LauncherAppEntry("org.mozilla.firefox", ".Fx", "Firefox", launchCount = 0, lastLaunchedMs = 0L),
-            LauncherAppEntry("com.example.zeta", ".Z", "ZetaTool", launchCount = 0, lastLaunchedMs = 0L)
+            LauncherAppEntry("com.example.tool1", ".T1", "Tool1", launchCount = 0, lastLaunchedMs = 0L),
+            LauncherAppEntry("com.example.tool2", ".T2", "Tool2", launchCount = 0, lastLaunchedMs = 0L)
         )
 
-        val brands = SmartAppOrganizer.buildEcosystemFolders(apps)
-        assertTrue(brands.any { it.title == "Google" && it.apps.size == 2 })
-        assertTrue(brands.any { it.title == "Samsung" && it.apps.size == 1 })
-        assertTrue(brands.any { it.title == "Meta" && it.apps.size == 1 })
+        // 1. Bayesian Decay: probabilities sum to ~1.0, Telegram leads, active hero promotion works
+        val bayesPlan = SmartAppOrganizer.buildUnifiedDrawerPlan(apps, AppPromotionAlgorithm.BAYESIAN_DECAY, nowMs, currentHourOfDay = 23)
+        val sumProb = bayesPlan.scoresByKey.values.sumOf { it.probability.toDouble() }
+        assertTrue(sumProb in 0.99..1.01)
+        assertEquals("Telegram", bayesPlan.heroPromoted.first().app.label)
+        assertTrue(bayesPlan.folders.any { it.title == "Google" && it.apps.size == 2 })
 
-        val huff = SmartAppOrganizer.buildHuffmanLayout(apps)
-        assertEquals(4, huff.topTier.size)
-        // Highest-frequency app (Telegram) gets the shortest Huffman bit-code at the very top!
-        assertEquals("Telegram", huff.topTier.first().app.label)
-        assertTrue(huff.topTier.first().bitCode.length <= huff.midTier.last().bitCode.length)
-        assertTrue(huff.avgCodeLength > 0f)
+        // 2. Circadian Bayes: in the morning (8 AM), Gmail overtakes Telegram because slot 0 = 18 vs 2!
+        val morningPlan = SmartAppOrganizer.buildUnifiedDrawerPlan(apps, AppPromotionAlgorithm.TIME_CONTEXT_BAYES, nowMs, currentHourOfDay = 8)
+        assertEquals("Gmail", morningPlan.heroPromoted.first().app.label)
 
-        val az = SmartAppOrganizer.buildAlphabetFolders(apps)
-        assertTrue(az.any { it.title == "Z" && it.apps.first().label == "ZetaTool" })
-        assertEquals(AppDrawerViewMode.ECOSYSTEMS, AppDrawerViewMode.fromStored("UNKNOWN"))
-        assertEquals(AppDrawerViewMode.HUFFMAN, AppDrawerViewMode.fromStored("HUFFMAN"))
+        // 3. Huffman Entropy: assigns shortest bit code to highest-frequency app & badge ends with 'b'
+        val huffPlan = SmartAppOrganizer.buildUnifiedDrawerPlan(apps, AppPromotionAlgorithm.HUFFMAN_ENTROPY, nowMs, currentHourOfDay = 12)
+        assertEquals("Telegram", huffPlan.heroPromoted.first().app.label)
+        assertTrue(huffPlan.heroPromoted.first().badgeText.endsWith("b"))
+
+        // 4. Frecency + UCB1: recently used Samsung Cal (1h ago) beats stale Maps (10 days ago)
+        val ucbScores = SmartAppOrganizer.scoreApps(apps, AppPromotionAlgorithm.FRECENCY_UCB, nowMs, currentHourOfDay = 12)
+        val calRank = ucbScores.indexOfFirst { it.app.label == "Samsung Cal" }
+        val mapsRank = ucbScores.indexOfFirst { it.app.label == "Maps" }
+        assertTrue(calRank < mapsRank)
+
+        assertEquals(AppPromotionAlgorithm.BAYESIAN_DECAY, AppPromotionAlgorithm.fromStored("UNKNOWN"))
+        assertEquals(AppPromotionAlgorithm.TIME_CONTEXT_BAYES, AppPromotionAlgorithm.fromStored("TIME_CONTEXT_BAYES"))
     }
 
     @Test
