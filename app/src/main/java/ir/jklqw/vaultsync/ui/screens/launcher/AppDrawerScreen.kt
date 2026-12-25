@@ -1,0 +1,634 @@
+package ir.jklqw.vaultsync.ui.screens.launcher
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
+import ir.jklqw.vaultsync.core.launcher.LauncherAppsLogic
+import ir.jklqw.vaultsync.core.launcher.LauncherShortcutEntry
+import ir.jklqw.vaultsync.ui.theme.OneUiColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+
+private val AppFallbackPalette = listOf(
+    Color(0xFF4F8CFF),
+    Color(0xFF34C759),
+    Color(0xFFE37400),
+    Color(0xFFA855F7),
+    Color(0xFF00ACC1),
+    Color(0xFFEC407A),
+    Color(0xFF6366F1)
+)
+
+internal fun appFallbackColor(label: String): Color =
+    AppFallbackPalette[abs(label.hashCode()) % AppFallbackPalette.size]
+
+/**
+ * Full One UI-inspired Android Launcher App Drawer:
+ * - Instant search bar (pressing Done/Go launches the top matched app)
+ * - Frequently Used row (purely local launch stats, 0 telemetry)
+ * - 4 or 5-column app grid with Squircle icons, Work Profile indicator, & Firewall dot
+ * - Right-edge interactive A–Z quick scrubber
+ * - Long-Press App Context Sheet: Shortcuts, Pin to Home, Firewall Allow/Block, App Info, Uninstall
+ */
+@Composable
+fun AppDrawerScreen(
+    apps: List<LauncherAppEntry>,
+    columns: Int,
+    pinnedKeys: Set<String>,
+    firewallRunning: Boolean,
+    firewallBypassPackages: Set<String>,
+    loadIcon: (LauncherAppEntry) -> ImageBitmap?,
+    loadShortcuts: (LauncherAppEntry) -> List<LauncherShortcutEntry>,
+    onLaunchApp: (LauncherAppEntry) -> Unit,
+    onLaunchShortcut: (LauncherShortcutEntry) -> Unit,
+    onPinToHome: (LauncherAppEntry) -> Unit,
+    onToggleFirewallBypass: (packageName: String) -> Unit,
+    onOpenAppInfo: (LauncherAppEntry) -> Unit,
+    onUninstallApp: (LauncherAppEntry) -> Unit,
+    onClose: () -> Unit
+) {
+    BackHandler(onBack = onClose)
+
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+
+    var query by remember { mutableStateOf("") }
+    var scrubbingLetter by remember { mutableStateOf<String?>(null) }
+    var contextTarget by remember { mutableStateOf<LauncherAppEntry?>(null) }
+
+    val safeCols = columns.coerceIn(4, 5)
+    val filtered = remember(apps, query) { LauncherAppsLogic.filterApps(apps, query) }
+    val frequent = remember(apps) { LauncherAppsLogic.frequentApps(apps, limit = safeCols) }
+    val grouped = remember(filtered, query) {
+        if (query.isBlank()) LauncherAppsLogic.groupAlphabetically(filtered)
+        else mapOf("Results" to filtered)
+    }
+    val letters = remember(grouped, query) {
+        if (query.isBlank()) grouped.keys.toList() else emptyList()
+    }
+
+    val letterIndexMap = remember(grouped, frequent.isNotEmpty(), query.isBlank()) {
+        val map = LinkedHashMap<String, Int>()
+        var idx = 0
+        if (query.isBlank() && frequent.isNotEmpty()) {
+            idx += 2 // frequent header + row
+        }
+        grouped.forEach { (letter, list) ->
+            map[letter] = idx
+            idx += 1 + list.chunked(safeCols).size
+        }
+        map
+    }
+
+    Surface(
+        color = OneUiColors.OledBlack.copy(alpha = 0.96f),
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top bar: Search pill + Close button
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(OneUiColors.CardSurface)
+                        .border(1.dp, OneUiColors.IslandBorder, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = "Search ${apps.size} apps...",
+                                color = OneUiColors.TextSecondary,
+                                fontSize = 14.5.sp
+                            )
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = OneUiColors.TextPrimary, fontSize = 14.5.sp),
+                            cursorBrush = SolidColor(OneUiColors.SimBlue),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(
+                                onGo = {
+                                    filtered.firstOrNull()?.let { top ->
+                                        onLaunchApp(top)
+                                        onClose()
+                                    }
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        Text(
+                            text = "✕",
+                            color = OneUiColors.TextSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .clickable { query = "" }
+                                .padding(4.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(OneUiColors.CardSurface)
+                        .border(1.dp, OneUiColors.IslandBorder, CircleShape)
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("↓", color = OneUiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 14.dp,
+                        end = if (letters.size > 4) 32.dp else 14.dp,
+                        top = 4.dp,
+                        bottom = 28.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Frequently Used row
+                    if (query.isBlank() && frequent.isNotEmpty()) {
+                        item(key = "freq_hdr") {
+                            Text(
+                                text = "Frequently Used",
+                                color = OneUiColors.SimBlue,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+                        item(key = "freq_row") {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = OneUiColors.CardSurface,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    frequent.forEach { app ->
+                                        AppIconTile(
+                                            app = app,
+                                            firewallRunning = firewallRunning,
+                                            isBypassed = app.packageName in firewallBypassPackages,
+                                            loadIcon = loadIcon,
+                                            onClick = { onLaunchApp(app) },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                contextTarget = app
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat((safeCols - frequent.size).coerceAtLeast(0)) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (filtered.isEmpty()) {
+                        item(key = "empty_drawer") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 56.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("No matching apps", color = OneUiColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Spacer(Modifier.height(4.dp))
+                                Text("Try a different name or package query.", color = OneUiColors.TextSecondary, fontSize = 12.5.sp)
+                            }
+                        }
+                    } else {
+                        grouped.forEach { (letter, sectionApps) ->
+                            item(key = "hdr_$letter") {
+                                Text(
+                                    text = letter,
+                                    color = OneUiColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(start = 8.dp, top = 4.dp)
+                                )
+                            }
+                            sectionApps.chunked(safeCols).forEachIndexed { rowIdx, rowApps ->
+                                item(key = "row_${letter}_$rowIdx") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        rowApps.forEach { app ->
+                                            AppIconTile(
+                                                app = app,
+                                                firewallRunning = firewallRunning,
+                                                isBypassed = app.packageName in firewallBypassPackages,
+                                                loadIcon = loadIcon,
+                                                onClick = { onLaunchApp(app) },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    contextTarget = app
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        repeat(safeCols - rowApps.size) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Right-edge A–Z Quick Scrubber
+                if (letters.size > 4) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 3.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(OneUiColors.CardSurface.copy(alpha = 0.78f))
+                            .padding(vertical = 6.dp, horizontal = 3.dp)
+                            .pointerInput(letters) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = { scrubbingLetter = null },
+                                    onDragCancel = { scrubbingLetter = null },
+                                    onVerticalDrag = { change, _ ->
+                                        val h = size.height.coerceAtLeast(1)
+                                        val frac = (change.position.y / h.toFloat()).coerceIn(0f, 0.999f)
+                                        val letter = letters[(frac * letters.size).toInt().coerceIn(0, letters.lastIndex)]
+                                        if (letter != scrubbingLetter) {
+                                            scrubbingLetter = letter
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            letterIndexMap[letter]?.let { idx ->
+                                                scope.launch { listState.scrollToItem(idx) }
+                                            }
+                                        }
+                                    }
+                                )
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        letters.forEach { l ->
+                            val active = l == scrubbingLetter
+                            Text(
+                                text = l,
+                                color = if (active) OneUiColors.SimBlue else OneUiColors.TextSecondary,
+                                fontSize = 9.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier
+                                    .clickable {
+                                        letterIndexMap[l]?.let { idx ->
+                                            scope.launch { listState.scrollToItem(idx) }
+                                        }
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                            )
+                        }
+                    }
+                }
+
+                scrubbingLetter?.let { letter ->
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(OneUiColors.SimBlue.copy(alpha = 0.92f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(letter, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    contextTarget?.let { target ->
+        AppContextMenuDialog(
+            app = target,
+            isPinned = target.componentKey in pinnedKeys,
+            firewallRunning = firewallRunning,
+            isBypassed = target.packageName in firewallBypassPackages,
+            loadIcon = loadIcon,
+            loadShortcuts = loadShortcuts,
+            onDismiss = { contextTarget = null },
+            onLaunch = {
+                contextTarget = null
+                onLaunchApp(target)
+            },
+            onLaunchShortcut = { sc ->
+                contextTarget = null
+                onLaunchShortcut(sc)
+            },
+            onPinToHome = {
+                contextTarget = null
+                onPinToHome(target)
+            },
+            onToggleFirewall = {
+                onToggleFirewallBypass(target.packageName)
+            },
+            onAppInfo = {
+                contextTarget = null
+                onOpenAppInfo(target)
+            },
+            onUninstall = {
+                contextTarget = null
+                onUninstallApp(target)
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AppIconTile(
+    app: LauncherAppEntry,
+    firewallRunning: Boolean,
+    isBypassed: Boolean,
+    loadIcon: (LauncherAppEntry) -> ImageBitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    iconSize: Dp = 52.dp,
+    modifier: Modifier = Modifier
+) {
+    val iconBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = app.componentKey) {
+        value = withContext(Dispatchers.IO) { loadIcon(app) }
+    }
+    val fallbackBg = remember(app.label) { appFallbackColor(app.label) }
+    val initial = remember(app.label) { app.label.trim().firstOrNull()?.uppercase() ?: "?" }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(modifier = Modifier.size(iconSize)) {
+            if (iconBitmap != null) {
+                Image(
+                    bitmap = iconBitmap!!,
+                    contentDescription = app.label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(16.dp))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(fallbackBg.copy(alpha = 0.28f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(initial, color = fallbackBg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // Work profile indicator
+            if (app.isWorkProfile) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0F172A))
+                        .border(1.dp, OneUiColors.SimBlue, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("W", color = OneUiColors.SimBlue, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // Live VPN Firewall dot when firewall is active
+            if (firewallRunning) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (isBypassed) OneUiColors.CallOutgoingGreen else OneUiColors.CallMissedRed)
+                        .border(1.dp, Color.Black, CircleShape)
+                )
+            }
+        }
+
+        Text(
+            text = app.label,
+            color = OneUiColors.TextPrimary,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+fun AppContextMenuDialog(
+    app: LauncherAppEntry,
+    isPinned: Boolean,
+    firewallRunning: Boolean,
+    isBypassed: Boolean,
+    loadIcon: (LauncherAppEntry) -> ImageBitmap?,
+    loadShortcuts: (LauncherAppEntry) -> List<LauncherShortcutEntry>,
+    onDismiss: () -> Unit,
+    onLaunch: () -> Unit,
+    onLaunchShortcut: (LauncherShortcutEntry) -> Unit,
+    onPinToHome: () -> Unit,
+    onToggleFirewall: () -> Unit,
+    onAppInfo: () -> Unit,
+    onUninstall: () -> Unit
+) {
+    val iconBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = app.componentKey) {
+        value = withContext(Dispatchers.IO) { loadIcon(app) }
+    }
+    var shortcuts by remember(app.componentKey) { mutableStateOf<List<LauncherShortcutEntry>>(emptyList()) }
+    LaunchedEffect(app.componentKey) {
+        shortcuts = withContext(Dispatchers.IO) { loadShortcuts(app) }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = Color(0xFF16171D),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .border(1.dp, OneUiColors.IslandBorder, RoundedCornerShape(26.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (iconBitmap != null) {
+                        Image(
+                            bitmap = iconBitmap!!,
+                            contentDescription = app.label,
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(13.dp))
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(app.label, color = OneUiColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(app.packageName, color = OneUiColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                if (shortcuts.isNotEmpty()) {
+                    HorizontalDivider(color = OneUiColors.Hairline)
+                    Text("Shortcuts", color = OneUiColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    shortcuts.forEach { sc ->
+                        ContextActionRow(label = sc.shortLabel, accent = OneUiColors.SimBlue) {
+                            onLaunchShortcut(sc)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = OneUiColors.Hairline)
+
+                ContextActionRow(label = "Open App", accent = OneUiColors.TextPrimary, onClick = onLaunch)
+                ContextActionRow(
+                    label = if (isPinned) "Pin Another Copy to Home" else "Pin to Home Screen",
+                    accent = OneUiColors.CallOutgoingGreen,
+                    onClick = onPinToHome
+                )
+                ContextActionRow(
+                    label = if (isBypassed) "VPN Firewall: Allowed (Tap to Block)" else "VPN Firewall: Restricted (Tap to Allow)",
+                    accent = if (isBypassed) OneUiColors.CallOutgoingGreen else Color(0xFFF59E0B),
+                    onClick = onToggleFirewall
+                )
+                ContextActionRow(label = "App Info", accent = OneUiColors.TextPrimary, onClick = onAppInfo)
+                ContextActionRow(label = "Uninstall", accent = OneUiColors.CallMissedRed, onClick = onUninstall)
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Close", color = OneUiColors.TextSecondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextActionRow(
+    label: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(OneUiColors.CardElevated.copy(alpha = 0.6f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = accent, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+    }
+}
