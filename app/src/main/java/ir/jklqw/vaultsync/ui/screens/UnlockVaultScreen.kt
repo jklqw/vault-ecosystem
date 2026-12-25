@@ -69,6 +69,7 @@ fun UnlockVaultScreen(
     errorMessage: String?,
     onInitialize: (passphrase: String, autoLockMinutes: Int) -> Unit,
     onUnlock: (String) -> Unit,
+    onBiometricUnlock: (() -> Unit)? = null,
     onWipe: () -> Unit
 ) {
     val isSetup = lockState == VaultLockState.UNINITIALIZED
@@ -428,6 +429,24 @@ fun UnlockVaultScreen(
                     SecurityMiniPill("فایروال DNS", "کنترل کامل", Modifier.weight(1f))
                 }
             } else {
+                if (onBiometricUnlock != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = onBiometricUnlock,
+                        enabled = !busy,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = OneUiColors.CallOutgoingGreen.copy(alpha = 0.2f),
+                            contentColor = OneUiColors.CallOutgoingGreen
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                    ) {
+                        Text("بازگشایی با اثرانگشت / Passkey", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 TextButton(onClick = onWipe) {
                     Text(

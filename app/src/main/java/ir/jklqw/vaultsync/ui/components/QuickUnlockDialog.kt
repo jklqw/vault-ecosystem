@@ -49,6 +49,7 @@ fun QuickUnlockDialog(
     busy: Boolean,
     errorMessage: String?,
     onUnlock: (String) -> Unit,
+    onBiometricUnlock: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var passphrase by remember { mutableStateOf("") }
@@ -97,6 +98,26 @@ fun QuickUnlockDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text("✕", color = OneUiColors.TextSecondary, fontSize = 13.sp)
+                    }
+                }
+
+                if (onBiometricUnlock != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(OneUiColors.CallOutgoingGreen.copy(alpha = 0.18f))
+                            .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                            .clickable(enabled = !busy, onClick = onBiometricUnlock)
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Fingerprint / Passkey Unlock",
+                            color = OneUiColors.CallOutgoingGreen,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
 

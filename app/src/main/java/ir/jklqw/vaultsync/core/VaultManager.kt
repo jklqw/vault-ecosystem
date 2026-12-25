@@ -3,6 +3,7 @@ package ir.jklqw.vaultsync.core
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import ir.jklqw.vaultsync.core.crypto.BiometricPasskeyStore
 import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
 import ir.jklqw.vaultsync.core.model.EncryptedEnvelope
 import ir.jklqw.vaultsync.core.model.GalleryQualityPreset
@@ -67,6 +68,7 @@ class VaultManager(private val context: Context) {
     val phonePrefsStore = PhonePrefsStore(context)
     val launcherWorkspaceStore = LauncherWorkspaceStore(context)
     val launcherPrivacyStore = LauncherPrivacyStore(context)
+    val biometricPasskeyStore = BiometricPasskeyStore(context)
     val installedAppsRepo = InstalledAppsRepository(context)
 
     private val localMockTransport = LocalMockDriveTransport(context)
@@ -101,7 +103,9 @@ class VaultManager(private val context: Context) {
 
     fun checkAutoLockTimeout(): Boolean {
         if (!isUnlocked) return false
-        val mins = serverConfigStore.load().autoLockMinutes
+        val cfg = serverConfigStore.load()
+        if (cfg.lockOnlyOnScreenOff) return false
+        val mins = cfg.autoLockMinutes
         if (mins <= 0) return false
         val elapsedMs = System.currentTimeMillis() - lastActivityMs
         if (elapsedMs >= mins * 60_000L) {
@@ -147,6 +151,7 @@ class VaultManager(private val context: Context) {
         db.setMeta(META_VAULT_ID, newVaultId)
         getOrCreateDeviceId()
         vaultId = newVaultId
+        if (serverConfigStore.load().biometricPasskeyEnabled) biometricPasskeyStore.savePassphrase(passphrase)
         touchActivity()
         SyncWorker.scheduleAutoSyncOnConnect(context)
     }
@@ -162,6 +167,7 @@ class VaultManager(private val context: Context) {
             val env = EncryptedEnvelope.fromJson(JSONObject(verifierRaw))
             vaultId = crypto.verifyPassphraseEnvelope(env)
             getOrCreateDeviceId()
+            if (serverConfigStore.load().biometricPasskeyEnabled) biometricPasskeyStore.savePassphrase(passphrase)
             touchActivity()
             SyncWorker.scheduleAutoSyncOnConnect(context)
         } catch (_: Exception) {
@@ -176,6 +182,7 @@ class VaultManager(private val context: Context) {
 
     fun wipeLocalVault() {
         crypto.lock()
+        biometricPasskeyStore.clear()
         db.clearAll()
         vaultId = null
     }

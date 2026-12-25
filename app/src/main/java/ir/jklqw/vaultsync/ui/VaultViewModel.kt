@@ -118,7 +118,8 @@ data class VaultUiState(
     val showSpotlightSearch: Boolean = false,
     val launcherPrivacy: LauncherPrivacyConfig = LauncherPrivacyConfig(),
     val homeResetNonce: Int = 0,
-    val focusTimer: FocusTimerState = FocusTimerState()
+    val focusTimer: FocusTimerState = FocusTimerState(),
+    val dockVersionNonce: Int = 0
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -152,6 +153,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 _state.value = _state.value.copy(launcherApps = apps)
             }
         }
+        if (!manager.isUnlocked && manager.getLockState() == VaultLockState.LOCKED) {
+            tryAutoUnlockFromPhonePasskey()
+        }
         if (manager.isUnlocked) {
             refreshAll()
             triggerAutoSyncIfDue(force = true)
@@ -177,6 +181,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 statusMessage = "قفل خودکار پس از عدم فعالیت فعال شد."
             )
         } else {
+            if (!manager.isUnlocked && manager.getLockState() == VaultLockState.LOCKED) {
+                tryAutoUnlockFromPhonePasskey()
+            }
             manager.touchActivity()
             refreshSetupReadiness()
             if (manager.isUnlocked) {
@@ -530,12 +537,64 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             cur.add(packageName)
             true
         }
-        val updated = cfg.copy(dockAppPackages = cur)
+        // Automatically activate HYBRID_DOCK when pinning so the user sees the pinned app immediately!
+        val updated = cfg.copy(
+            dockAppPackages = cur,
+            dockMode = if (added) ir.jklqw.vaultsync.core.launcher.VaultDockMode.HYBRID_DOCK.name else cfg.dockMode
+        )
         manager.saveServerConfig(updated)
         _state.value = _state.value.copy(
             serverConfig = updated,
-            statusMessage = if (added) "Pinned app to Hybrid Dock." else "Removed app from Hybrid Dock."
+            dockVersionNonce = _state.value.dockVersionNonce + 1,
+            statusMessage = if (added) "Pinned to Hybrid Dock (${cur.size}/4)." else "Removed from Hybrid Dock."
         )
+    }
+
+    fun tryAutoUnlockFromPhonePasskey(): Boolean {
+        if (manager.isUnlocked) return true
+        val cfg = manager.loadServerConfig()
+        if (!cfg.biometricPasskeyEnabled || !manager.biometricPasskeyStore.hasEnrolledPassphrase()) return false
+        if (manager.biometricPasskeyStore.isKeyguardLocked()) return false
+        val unwrapped = manager.biometricPasskeyStore.unwrapPassphrase() ?: return false
+        return try {
+            manager.unlock(unwrapped)
+            refreshAll()
+            triggerAutoSyncIfDue(force = false)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun hasBiometricPasskeyReady(): Boolean =
+        manager.loadServerConfig().biometricPasskeyEnabled && manager.biometricPasskeyStore.hasEnrolledPassphrase()
+
+    fun authenticateBiometricPasskey(
+        activityContext: android.content.Context,
+        onError: (String) -> Unit = { reportError(it) }
+    ) {
+        manager.biometricPasskeyStore.authenticateAndUnwrap(
+            activityContext = activityContext,
+            onSuccess = { pass -> unlockVault(pass) },
+            onError = onError
+        )
+    }
+
+    fun onDeviceScreenLocked() {
+        if (!manager.isUnlocked) return
+        lockVault()
+    }
+
+    fun onDeviceUserPresent() {
+        if (!manager.isUnlocked && manager.getLockState() == VaultLockState.LOCKED) {
+            tryAutoUnlockFromPhonePasskey()
+        }
+    }
+
+    fun setDrawerViewMode(modeName: String) {
+        val cfg = manager.loadServerConfig().copy(drawerViewMode = modeName)
+        manager.saveServerConfig(cfg)
+        _state.value = _state.value.copy(serverConfig = cfg)
     }
 
     fun addHomePage() {

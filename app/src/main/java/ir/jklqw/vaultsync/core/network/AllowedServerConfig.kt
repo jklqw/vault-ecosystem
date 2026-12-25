@@ -34,7 +34,10 @@ data class AllowedServerConfig(
     val dockAppPackages: List<String> = emptyList(),
     val accentPreset: String = "INDIGO_NEBULA",
     val nowBarEnabled: Boolean = true,
-    val edgePanelEnabled: Boolean = true
+    val edgePanelEnabled: Boolean = true,
+    val biometricPasskeyEnabled: Boolean = true,
+    val lockOnlyOnScreenOff: Boolean = true,
+    val drawerViewMode: String = "ECOSYSTEMS"
 )
 
 class ServerConfigStore(context: Context) {
@@ -88,7 +91,10 @@ class ServerConfigStore(context: Context) {
                 .orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() },
             accentPreset = prefs.getString("launcher_accent_preset", "INDIGO_NEBULA") ?: "INDIGO_NEBULA",
             nowBarEnabled = prefs.getBoolean("launcher_now_bar", true),
-            edgePanelEnabled = prefs.getBoolean("launcher_edge_panel", true)
+            edgePanelEnabled = prefs.getBoolean("launcher_edge_panel", true),
+            biometricPasskeyEnabled = prefs.getBoolean("vault_biometric_passkey", true),
+            lockOnlyOnScreenOff = prefs.getBoolean("vault_lock_only_screen_off", true),
+            drawerViewMode = prefs.getString("launcher_drawer_view_mode", "ECOSYSTEMS") ?: "ECOSYSTEMS"
         )
     }
 
@@ -125,6 +131,9 @@ class ServerConfigStore(context: Context) {
             .putString("launcher_accent_preset", config.accentPreset)
             .putBoolean("launcher_now_bar", config.nowBarEnabled)
             .putBoolean("launcher_edge_panel", config.edgePanelEnabled)
+            .putBoolean("vault_biometric_passkey", config.biometricPasskeyEnabled)
+            .putBoolean("vault_lock_only_screen_off", config.lockOnlyOnScreenOff)
+            .putString("launcher_drawer_view_mode", config.drawerViewMode)
             .apply()
     }
 }

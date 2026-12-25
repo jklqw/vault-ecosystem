@@ -45,6 +45,14 @@
     <!-- Voice Messages in Messenger (requested only when recording) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Biometric / Passkey Unlock for Launcher -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- Full Local Storage Browser (Samsung My Files style Internal Storage /storage/emulated/0) -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+
     <!-- Android Home Launcher: enumerate installed launchable applications -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -196,5 +204,16 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- FileProvider for safely opening local phone files from Samsung My Files Drive Hub -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>
