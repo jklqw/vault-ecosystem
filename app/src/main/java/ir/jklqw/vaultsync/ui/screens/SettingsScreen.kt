@@ -39,7 +39,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.app.WallpaperManager
+import android.graphics.Bitmap
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -104,7 +107,9 @@ fun SettingsScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
     var selectedCategory by remember { mutableStateOf(SettingsCategory.SECURITY) }
+    var blackWallpaperApplied by remember { mutableStateOf(false) }
     val cfg = state.serverConfig
 
     var useMockDrive by remember(cfg) { mutableStateOf(cfg.useLocalMockDrive) }
@@ -306,6 +311,66 @@ fun SettingsScreen(
                                                 fontSize = 12.sp,
                                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                                             )
+                                        }
+                                    }
+                                }
+
+                                // Pure Black AMOLED Background Recommendation Card
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = Color(0xFF0B0C10),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "پیشنهاد VaultSync: پس‌زمینه مشکی مطلق (Pure Black)",
+                                            color = OneUiColors.CallOutgoingGreen,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "برای بهترین کنتراست ویجت‌ها، ظاهر یکدست و کاهش مصرف باتری نمایشگرهای OLED/AMOLED پیشنهاد می‌کنیم تم AMOLED یا والپیپر مشکی مطلق بگذارید.",
+                                            color = OneUiColors.TextSecondary,
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (themeMode != VaultThemeMode.AMOLED) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        themeMode = VaultThemeMode.AMOLED
+                                                        onSaveConfig(buildConfig().copy(themeMode = VaultThemeMode.AMOLED.name))
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text("تم مشکی AMOLED", fontSize = 11.sp, maxLines = 1)
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val ok = runCatching {
+                                                        val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                                                        bmp.eraseColor(android.graphics.Color.BLACK)
+                                                        WallpaperManager.getInstance(context).setBitmap(bmp)
+                                                        true
+                                                    }.getOrDefault(false)
+                                                    blackWallpaperApplied = ok
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = if (blackWallpaperApplied) "والپیپر مشکی اعمال شد ✓" else "تنظیم والپیپر مشکی",
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
                                     }
                                 }

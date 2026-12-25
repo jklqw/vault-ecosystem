@@ -60,9 +60,9 @@ enum class GadgetType(
         category = GadgetCategory.SYSTEM
     ),
     RESOURCE_FIREWALL(
-        title = "RAM, Disk & Firewall",
-        subtitle = "Memory & storage usage alongside VPN DNS firewall counters",
-        defaultSize = GadgetSize.COMPACT,
+        title = "System Monitor (CPU • GPU • RAM)",
+        subtitle = "Unified graphical CPU & GPU sparklines side-by-side with RAM, Disk & VPN",
+        defaultSize = GadgetSize.WIDE,
         category = GadgetCategory.SYSTEM
     ),
     BATTERY_THERMAL(
@@ -92,8 +92,8 @@ enum class GadgetType(
         category = GadgetCategory.SENSORS
     ),
     SENSOR_SUITE(
-        title = "Micro Sensors Hub",
-        subtitle = "Unified modern widget: Light, Barometer, Altitude, G-Force, Proximity, Mag & Thermal",
+        title = "Sensors Cockpit (Compass • Gyro • Micro)",
+        subtitle = "Unified graphical Compass dial, Bubble Spirit Level & Micro Sensors side-by-side",
         defaultSize = GadgetSize.WIDE,
         category = GadgetCategory.SENSORS
     ),
@@ -335,13 +335,10 @@ data class OverviewDashboardConfig(
     companion object {
         fun defaultConfig(): OverviewDashboardConfig = OverviewDashboardConfig(
             gadgets = listOf(
-                DashboardGadgetConfig(GadgetType.CPU_MONITOR, GadgetSize.COMPACT),
-                DashboardGadgetConfig(GadgetType.GPU_RENDER_MONITOR, GadgetSize.COMPACT),
-                DashboardGadgetConfig(GadgetType.RESOURCE_FIREWALL, GadgetSize.COMPACT),
-                DashboardGadgetConfig(GadgetType.COMPASS, GadgetSize.COMPACT),
-                DashboardGadgetConfig(GadgetType.GYROSCOPE_LEVEL, GadgetSize.COMPACT),
-                DashboardGadgetConfig(GadgetType.VAULT_STORAGE, GadgetSize.COMPACT),
+                DashboardGadgetConfig(GadgetType.RESOURCE_FIREWALL, GadgetSize.WIDE),
                 DashboardGadgetConfig(GadgetType.SENSOR_SUITE, GadgetSize.WIDE),
+                DashboardGadgetConfig(GadgetType.VAULT_STORAGE, GadgetSize.COMPACT),
+                DashboardGadgetConfig(GadgetType.UNREAD_PULSE, GadgetSize.COMPACT),
                 DashboardGadgetConfig(GadgetType.GALLERY_SPOTLIGHT, GadgetSize.WIDE)
             ),
             privacyBlurEnabled = false

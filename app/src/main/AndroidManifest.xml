@@ -45,6 +45,9 @@
     <!-- Voice Messages in Messenger (requested only when recording) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Pure Black OLED Wallpaper 1-tap recommendation -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+
     <!-- Biometric / Passkey Unlock for Launcher -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 

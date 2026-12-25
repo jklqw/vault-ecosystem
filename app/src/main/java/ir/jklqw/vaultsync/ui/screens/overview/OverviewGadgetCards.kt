@@ -266,37 +266,15 @@ fun RenderOverviewGadgetCard(
             }
         }
 
-        GadgetType.RESOURCE_FIREWALL -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(enabled = interactive, onClick = onOpenSettings),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("RAM & Disk", color = OneUiColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                    Text(
-                        text = if (firewallRunning) "VPN ON" else "VPN OFF",
-                        color = if (firewallRunning) OneUiColors.CallOutgoingGreen else OneUiColors.TextSecondary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                MetricMiniBar("RAM ${telemetry.ramUsedMb}/${telemetry.ramTotalMb}MB", telemetry.ramRatio, OneUiColors.SimBlue)
-                MetricMiniBar("Disk ${"%.0f".format(telemetry.storageUsedGb)}/${"%.0f".format(telemetry.storageTotalGb)}GB", telemetry.storageRatio, OneUiColors.AiAccent)
-                Text(
-                    text = "Blocked $blockedCount • OK $allowedCount",
-                    color = OneUiColors.CallOutgoingGreen,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+        GadgetType.RESOURCE_FIREWALL -> UnifiedSystemMonitorCard(
+            size = gadget.size,
+            t = telemetry,
+            firewallRunning = firewallRunning,
+            blockedCount = blockedCount,
+            allowedCount = allowedCount,
+            interactive = interactive,
+            onOpenSettings = onOpenSettings
+        )
 
         GadgetType.GALLERY_SPOTLIGHT -> {
             val previewAssets = state.galleryAssets.take(if (gadget.size.colSpan == 1) 2 else 4)
@@ -967,11 +945,188 @@ private fun GyroLevelGadgetCard(size: GadgetSize, s: DeviceSensorsSnapshot) {
 }
 
 @Composable
+private fun UnifiedSystemMonitorCard(
+    size: GadgetSize,
+    t: SystemTelemetrySnapshot,
+    firewallRunning: Boolean,
+    blockedCount: Int,
+    allowedCount: Int,
+    interactive: Boolean,
+    onOpenSettings: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(enabled = interactive, onClick = onOpenSettings),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(OneUiColors.SimBlue)
+                )
+                Text("System Monitor", color = OneUiColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Text(
+                text = if (firewallRunning) "VPN • $blockedCount blk" else "${t.fps} FPS • ${"%.1f".format(t.batteryTempC)}°C",
+                color = if (firewallRunning) OneUiColors.CallOutgoingGreen else OneUiColors.TextSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        if (size.colSpan >= 2) {
+            // Side-by-side 3-pane graphical telemetry: CPU | GPU | RAM & Disk
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                // Pane 1: CPU Graphical Sparkline
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(OneUiColors.SimBlue.copy(alpha = 0.09f))
+                        .border(0.8.dp, OneUiColors.SimBlue.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("CPU", color = OneUiColors.TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (t.curAvgFreqMhz > 0) "${t.curAvgFreqMhz}M" else "${t.coreCount}c",
+                            color = OneUiColors.SimBlue,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text("${t.cpuPercent.roundToInt()}%", color = OneUiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    SparklineCanvas(
+                        values = t.cpuHistory,
+                        strokeColor = OneUiColors.SimBlue,
+                        modifier = Modifier.fillMaxWidth().height(if (size.rowSpan >= 2) 34.dp else 22.dp)
+                    )
+                }
+
+                // Pane 2: GPU / Render Graphical Sparkline
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(OneUiColors.AiAccent.copy(alpha = 0.09f))
+                        .border(0.8.dp, OneUiColors.AiAccent.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("GPU", color = OneUiColors.TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${t.fps} FPS", color = OneUiColors.CallOutgoingGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("${t.gpuRenderPercent.roundToInt()}%", color = OneUiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    SparklineCanvas(
+                        values = t.gpuHistory,
+                        strokeColor = OneUiColors.AiAccent,
+                        modifier = Modifier.fillMaxWidth().height(if (size.rowSpan >= 2) 34.dp else 22.dp)
+                    )
+                }
+
+                // Pane 3: RAM, Disk & Firewall Graphical Bars
+                Column(
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(OneUiColors.CallOutgoingGreen.copy(alpha = 0.08f))
+                        .border(0.8.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.26f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    MetricMiniBar(
+                        label = "RAM ${(t.ramRatio * 100f).roundToInt()}%",
+                        progress = t.ramRatio,
+                        color = OneUiColors.SimBlue
+                    )
+                    MetricMiniBar(
+                        label = "Disk ${(t.storageRatio * 100f).roundToInt()}%",
+                        progress = t.storageRatio,
+                        color = OneUiColors.AiAccent
+                    )
+                    Text(
+                        text = "OK $allowedCount • Blk $blockedCount",
+                        color = OneUiColors.CallOutgoingGreen,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (size.rowSpan >= 2 && t.coreLoadPercents.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    t.coreLoadPercents.take(8).forEach { load ->
+                        val frac = (load / 100f).coerceIn(0.14f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height((20f * frac).dp)
+                                .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                .background(
+                                    if (load > 80f) OneUiColors.CallMissedRed
+                                    else if (load > 55f) Color(0xFFF59E0B)
+                                    else OneUiColors.CallOutgoingGreen
+                                )
+                        )
+                    }
+                }
+            }
+        } else {
+            // Compact 1×1 fallback
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("CPU ${t.cpuPercent.roundToInt()}%", color = OneUiColors.SimBlue, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                Text("GPU ${t.gpuRenderPercent.roundToInt()}%", color = OneUiColors.AiAccent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+            }
+            SparklineCanvas(
+                values = t.cpuHistory,
+                strokeColor = OneUiColors.SimBlue,
+                modifier = Modifier.fillMaxWidth().height(20.dp)
+            )
+            MetricMiniBar("RAM ${(t.ramRatio * 100f).roundToInt()}% • Disk ${(t.storageRatio * 100f).roundToInt()}%", t.ramRatio, OneUiColors.CallOutgoingGreen)
+        }
+    }
+}
+
+/**
+ * Unified Graphical Sensors Cockpit:
+ * Side-by-side Live Graphical Compass Dial + Live Graphical Gyro Bubble Spirit Level + Micro-Sensors Matrix!
+ */
+@Composable
 private fun SensorSuiteCard(size: GadgetSize, s: DeviceSensorsSnapshot, t: SystemTelemetrySnapshot) {
-    val lightStr = s.lightLux?.let { "${it.roundToInt()} lx" } ?: "—"
-    val baroStr = s.pressureHpa?.let { "${it.roundToInt()} hPa" } ?: "—"
+    val headingInt = ((s.azimuthDeg.roundToInt() % 360) + 360) % 360
+    val isLevel = abs(s.pitchDeg) <= 2.5f && abs(s.rollDeg) <= 2.5f
+    val bubbleColor = if (isLevel) OneUiColors.CallOutgoingGreen else OneUiColors.SimBlue
+
+    val lightStr = s.lightLux?.let { "${it.roundToInt()}lx" } ?: "—"
+    val baroStr = s.pressureHpa?.let { "${it.roundToInt()}hPa" } ?: "—"
     val proxStr = s.proximityCm?.let { if (it < 1f) "Near" else "${"%.0f".format(it)}cm" } ?: "—"
-    val magStr = if (s.hasCompass) "${"%.0f".format(s.magneticFieldUt)} µT" else "—"
+    val magStr = if (s.hasCompass) "${"%.0f".format(s.magneticFieldUt)}µT" else "—"
     val tempStr = "${"%.1f".format(t.batteryTempC)}°C"
     val gStr = "${"%.2f".format(s.gForce)}G"
 
@@ -991,7 +1146,7 @@ private fun SensorSuiteCard(size: GadgetSize, s: DeviceSensorsSnapshot, t: Syste
                         .clip(CircleShape)
                         .background(OneUiColors.AccentPrimary)
                 )
-                Text("Micro Sensors", color = OneUiColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Sensors Cockpit", color = OneUiColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
             Text(
                 text = s.altitudeMeters?.let { "~${it.roundToInt()}m • ${s.availableSensorCount} HW" } ?: "${s.availableSensorCount} HW",
@@ -1002,40 +1157,147 @@ private fun SensorSuiteCard(size: GadgetSize, s: DeviceSensorsSnapshot, t: Syste
         }
 
         if (size.colSpan >= 2) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SensorMiniTile("LIGHT", lightStr, Color(0xFFF59E0B), Modifier.weight(1f))
-                    SensorMiniTile("BARO", baroStr, OneUiColors.AiAccent, Modifier.weight(1f))
-                    SensorMiniTile("ACCEL", gStr, OneUiColors.CallOutgoingGreen, Modifier.weight(1f))
+            // Side-by-side Graphical Cockpit: [Compass Dial] | [Gyro Spirit Level] | [Micro Sensors]
+            val dialSize = if (size.rowSpan >= 2) 76.dp else 56.dp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Pane 1: Graphical Compass Dial
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.04f))
+                        .border(0.8.dp, OneUiColors.Hairline, RoundedCornerShape(14.dp))
+                        .padding(vertical = 5.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("${headingInt}° ${s.cardinal}", color = OneUiColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Canvas(modifier = Modifier.size(dialSize)) {
+                        val cx = this.size.width / 2f
+                        val cy = this.size.height / 2f
+                        val r = this.size.minDimension * 0.45f
+                        drawCircle(Color(0xFF32343D), radius = r, center = Offset(cx, cy), style = Stroke(1.6.dp.toPx()))
+                        for (angle in 0 until 360 step 45) {
+                            rotate(degrees = angle.toFloat(), pivot = Offset(cx, cy)) {
+                                val isCardinal = angle % 90 == 0
+                                drawLine(
+                                    color = if (angle == 0) OneUiColors.CallMissedRed else Color(0xFF707582),
+                                    start = Offset(cx, cy - r + 1.5.dp.toPx()),
+                                    end = Offset(cx, cy - r + (if (isCardinal) 6.dp.toPx() else 3.dp.toPx())),
+                                    strokeWidth = if (isCardinal) 1.6.dp.toPx() else 1.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                        rotate(degrees = -s.azimuthDeg, pivot = Offset(cx, cy)) {
+                            val northNeedle = Path().apply {
+                                moveTo(cx, cy - r * 0.72f)
+                                lineTo(cx - 3.6.dp.toPx(), cy)
+                                lineTo(cx + 3.6.dp.toPx(), cy)
+                                close()
+                            }
+                            val southNeedle = Path().apply {
+                                moveTo(cx, cy + r * 0.72f)
+                                lineTo(cx - 3.6.dp.toPx(), cy)
+                                lineTo(cx + 3.6.dp.toPx(), cy)
+                                close()
+                            }
+                            drawPath(northNeedle, color = OneUiColors.CallMissedRed)
+                            drawPath(southNeedle, color = Color(0xFF9EA4B3))
+                        }
+                        drawCircle(color = OneUiColors.TextPrimary, radius = 2.4.dp.toPx(), center = Offset(cx, cy))
+                    }
+                    Text(magStr, color = Color(0xFF06B6D4), fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SensorMiniTile("PROX", proxStr, OneUiColors.SimBlue, Modifier.weight(1f))
-                    SensorMiniTile("MAG", magStr, Color(0xFF06B6D4), Modifier.weight(1f))
-                    SensorMiniTile("TEMP", tempStr, if (t.batteryTempC >= 40f) OneUiColors.CallMissedRed else Color(0xFFFB7185), Modifier.weight(1f))
+
+                // Pane 2: Graphical Gyroscope Bubble Spirit Level
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.04f))
+                        .border(0.8.dp, OneUiColors.Hairline, RoundedCornerShape(14.dp))
+                        .padding(vertical = 5.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (isLevel) "LEVEL" else "${s.rollDeg.roundToInt()}°/${s.pitchDeg.roundToInt()}°",
+                        color = bubbleColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Canvas(modifier = Modifier.size(dialSize)) {
+                        val cx = this.size.width / 2f
+                        val cy = this.size.height / 2f
+                        val r = this.size.minDimension * 0.45f
+                        drawCircle(Color(0xFF2B2D36), radius = r, center = Offset(cx, cy), style = Stroke(1.6.dp.toPx()))
+                        drawCircle(Color(0xFF3E424F), radius = r * 0.34f, center = Offset(cx, cy), style = Stroke(1.dp.toPx()))
+                        drawLine(Color(0xFF3A3D49), Offset(cx - r, cy), Offset(cx + r, cy), 0.9.dp.toPx())
+                        drawLine(Color(0xFF3A3D49), Offset(cx, cy - r), Offset(cx, cy + r), 0.9.dp.toPx())
+                        val maxShift = r * 0.72f
+                        val bx = cx + (s.rollDeg / 45f).coerceIn(-1f, 1f) * maxShift
+                        val by = cy + (s.pitchDeg / 45f).coerceIn(-1f, 1f) * maxShift
+                        drawCircle(bubbleColor.copy(alpha = 0.28f), radius = 8.dp.toPx(), center = Offset(bx, by))
+                        drawCircle(bubbleColor, radius = 4.8.dp.toPx(), center = Offset(bx, by))
+                    }
+                    Text(gStr, color = OneUiColors.CallOutgoingGreen, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                // Pane 3: Compact Micro-Sensors 2×2 Grid
+                Column(
+                    modifier = Modifier.weight(1.25f).fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        SensorMiniTile("LUX", lightStr, Color(0xFFF59E0B), Modifier.weight(1f))
+                        SensorMiniTile("BARO", baroStr, OneUiColors.AiAccent, Modifier.weight(1f))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        SensorMiniTile("PROX", proxStr, OneUiColors.SimBlue, Modifier.weight(1f))
+                        SensorMiniTile("TEMP", tempStr, if (t.batteryTempC >= 40f) OneUiColors.CallMissedRed else Color(0xFFFB7185), Modifier.weight(1f))
+                    }
                 }
             }
         } else {
-            // Ultra-compact 2×2 micro sensor matrix for 1×1 size
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    SensorMiniTile("LUX", lightStr, Color(0xFFF59E0B), Modifier.weight(1f))
-                    SensorMiniTile("G", gStr, OneUiColors.CallOutgoingGreen, Modifier.weight(1f))
+            // Compact 1×1: Mini Compass + Mini Level side-by-side
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("${headingInt}°${s.cardinal}", color = OneUiColors.TextPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    Canvas(modifier = Modifier.size(44.dp)) {
+                        val cx = this.size.width / 2f; val cy = this.size.height / 2f; val r = this.size.minDimension * 0.44f
+                        drawCircle(Color(0xFF32343D), r, Offset(cx, cy), style = Stroke(1.4.dp.toPx()))
+                        rotate(degrees = -s.azimuthDeg, pivot = Offset(cx, cy)) {
+                            drawLine(OneUiColors.CallMissedRed, Offset(cx, cy), Offset(cx, cy - r * 0.72f), 2.2.dp.toPx(), StrokeCap.Round)
+                            drawLine(Color(0xFF9EA4B3), Offset(cx, cy), Offset(cx, cy + r * 0.72f), 1.8.dp.toPx(), StrokeCap.Round)
+                        }
+                    }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    SensorMiniTile("BARO", baroStr, OneUiColors.AiAccent, Modifier.weight(1f))
-                    SensorMiniTile("°C", tempStr, Color(0xFFFB7185), Modifier.weight(1f))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (isLevel) "LVL" else "${s.rollDeg.roundToInt()}°", color = bubbleColor, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    Canvas(modifier = Modifier.size(44.dp)) {
+                        val cx = this.size.width / 2f; val cy = this.size.height / 2f; val r = this.size.minDimension * 0.44f
+                        drawCircle(Color(0xFF2B2D36), r, Offset(cx, cy), style = Stroke(1.4.dp.toPx()))
+                        val bx = cx + (s.rollDeg / 45f).coerceIn(-1f, 1f) * r * 0.7f
+                        val by = cy + (s.pitchDeg / 45f).coerceIn(-1f, 1f) * r * 0.7f
+                        drawCircle(bubbleColor, 4.5.dp.toPx(), Offset(bx, by))
+                    }
                 }
             }
-        }
-
-        if (size.rowSpan >= 2) {
-            Text(
-                text = "XYZ ${"%.1f".format(s.accelX)}, ${"%.1f".format(s.accelY)}, ${"%.1f".format(s.accelZ)} m/s² • ${s.cardinal} ${s.azimuthDeg.roundToInt()}°",
-                color = OneUiColors.TextSecondary,
-                fontSize = 10.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text("$lightStr • $gStr • $tempStr", color = OneUiColors.TextSecondary, fontSize = 9.sp, maxLines = 1)
         }
     }
 }
@@ -1044,13 +1306,15 @@ private fun SensorSuiteCard(size: GadgetSize, s: DeviceSensorsSnapshot, t: Syste
 private fun SensorMiniTile(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(11.dp))
+            .fillMaxSize()
+            .clip(RoundedCornerShape(10.dp))
             .background(color.copy(alpha = 0.11f))
-            .border(0.8.dp, color.copy(alpha = 0.32f), RoundedCornerShape(11.dp))
-            .padding(horizontal = 7.dp, vertical = 5.dp)
+            .border(0.8.dp, color.copy(alpha = 0.32f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.Center
     ) {
-        Text(label, color = OneUiColors.TextSecondary, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Text(value, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = OneUiColors.TextSecondary, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(value, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

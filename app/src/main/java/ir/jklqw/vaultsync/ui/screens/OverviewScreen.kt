@@ -170,7 +170,7 @@ fun OverviewScreen(
 
     val dashboard = state.dashboardConfig
     val activeTypes = remember(dashboard.gadgets) { dashboard.gadgets.map { it.type }.toSet() }
-    val needGpuFrames = GadgetType.GPU_RENDER_MONITOR in activeTypes
+    val needGpuFrames = GadgetType.GPU_RENDER_MONITOR in activeTypes || GadgetType.RESOURCE_FIREWALL in activeTypes
     val needEnvironment = GadgetType.SENSOR_SUITE in activeTypes
     val needCompass = GadgetType.COMPASS in activeTypes || needEnvironment
     val needGyro = GadgetType.GYROSCOPE_LEVEL in activeTypes || needEnvironment
