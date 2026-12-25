@@ -92,6 +92,18 @@ fun NotesScreen(
     var selectedTag by remember { mutableStateOf<String?>(null) }
 
     val monthTitleFmt = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH) }
+    val calendarCells = remember(activeMonth, state.calendarEvents) {
+        WorkspaceLogic.buildMonthGrid(activeMonth, state.calendarEvents)
+    }
+    val visibleCalendarEvents = remember(state.calendarEvents, selectedDayKey, activeMonth) {
+        WorkspaceLogic.eventsForDayOrMonth(state.calendarEvents, selectedDayKey, activeMonth)
+    }
+    val allBookmarkTags = remember(state.bookmarks) {
+        WorkspaceLogic.collectBookmarkTags(state.bookmarks)
+    }
+    val filteredBookmarks = remember(state.bookmarks, selectedTag) {
+        WorkspaceLogic.filterBookmarks(state.bookmarks, selectedTag, "")
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -284,12 +296,8 @@ fun NotesScreen(
             }
 
             NotesSubTab.CALENDAR -> {
-                val cells = remember(activeMonth, state.calendarEvents) {
-                    WorkspaceLogic.buildMonthGrid(activeMonth, state.calendarEvents)
-                }
-                val visibleEvents = remember(state.calendarEvents, selectedDayKey, activeMonth) {
-                    WorkspaceLogic.eventsForDayOrMonth(state.calendarEvents, selectedDayKey, activeMonth)
-                }
+                val cells = calendarCells
+                val visibleEvents = visibleCalendarEvents
 
                 // Fossify Calendar-inspired Interactive Month Grid Card
                 item {
@@ -424,10 +432,7 @@ fun NotesScreen(
             }
 
             NotesSubTab.LINKS -> {
-                val allTags = remember(state.bookmarks) { WorkspaceLogic.collectBookmarkTags(state.bookmarks) }
-                val filteredBookmarks = remember(state.bookmarks, selectedTag) {
-                    WorkspaceLogic.filterBookmarks(state.bookmarks, selectedTag, "")
-                }
+                val allTags = allBookmarkTags
 
                 item {
                     Surface(shape = RoundedCornerShape(24.dp), color = OneUiColors.CardSurface, modifier = Modifier.fillMaxWidth()) {
