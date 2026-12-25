@@ -451,6 +451,11 @@ private fun MessagesSubTabIcon(tab: MessagesSubTab, tint: Color) {
                 }
                 drawPath(star, tint, style = stroke)
             }
+            MessagesSubTab.ARCHIVED -> {
+                drawRoundRect(tint, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.18f), CornerRadius(2.dp.toPx()), style = stroke)
+                drawRoundRect(tint, Offset(w * 0.20f, h * 0.36f), Size(w * 0.60f, h * 0.48f), CornerRadius(2.5.dp.toPx()), style = stroke)
+                drawLine(tint, Offset(w * 0.40f, h * 0.56f), Offset(w * 0.60f, h * 0.56f), 1.6.dp.toPx(), StrokeCap.Round)
+            }
         }
     }
 }

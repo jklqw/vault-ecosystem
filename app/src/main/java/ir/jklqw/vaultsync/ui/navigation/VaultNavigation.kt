@@ -22,7 +22,8 @@ enum class PhoneSubTab(val label: String) {
 enum class MessagesSubTab(val label: String) {
     ALL("All"),
     SMS("SMS"),
-    AI_CHAT("AI Chat")
+    AI_CHAT("AI"),
+    ARCHIVED("Archive")
 }
 
 enum class NotesSubTab(val label: String) {

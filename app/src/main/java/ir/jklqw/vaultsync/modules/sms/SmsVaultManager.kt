@@ -77,7 +77,8 @@ class SmsVaultManager(
         encryptOnWire: Boolean,
         peerSharedSecret: String,
         deviceId: String,
-        attachment: PendingChatAttachment? = null
+        attachment: PendingChatAttachment? = null,
+        subscriptionId: Int? = null
     ): SmsVaultEntry {
         val textToSend = when {
             plaintextMessage.isNotBlank() -> plaintextMessage
@@ -97,10 +98,17 @@ class SmsVaultManager(
         if (textToSend.isNotBlank()) {
             runCatching {
                 val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    context.getSystemService(SmsManager::class.java)
+                    val baseMgr = context.getSystemService(SmsManager::class.java)
+                    if (subscriptionId != null && subscriptionId >= 0) {
+                        baseMgr.createForSubscriptionId(subscriptionId)
+                    } else baseMgr
                 } else {
                     @Suppress("DEPRECATION")
-                    SmsManager.getDefault()
+                    if (subscriptionId != null && subscriptionId >= 0) {
+                        SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
+                    } else {
+                        SmsManager.getDefault()
+                    }
                 }
                 val parts = smsManager.divideMessage(wireBody)
                 if (parts.size > 1) {

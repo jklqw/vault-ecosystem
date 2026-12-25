@@ -32,6 +32,8 @@ import ir.jklqw.vaultsync.core.model.GalleryQualityPreset
 import ir.jklqw.vaultsync.core.model.InstalledAppRule
 import ir.jklqw.vaultsync.core.model.GadgetType
 import ir.jklqw.vaultsync.core.model.MemoirEntry
+import ir.jklqw.vaultsync.core.model.MessagesMetaState
+import ir.jklqw.vaultsync.core.model.ScheduledSmsEntry
 import ir.jklqw.vaultsync.core.model.OverviewDashboardConfig
 import ir.jklqw.vaultsync.core.model.MessengerThreadItem
 import ir.jklqw.vaultsync.core.model.SyncBoardDocType
@@ -91,7 +93,8 @@ data class VaultUiState(
     val dashboardConfig: OverviewDashboardConfig = OverviewDashboardConfig.defaultConfig(),
     val driveFolders: List<VaultDriveFolder> = emptyList(),
     val currentDrivePath: String = "/",
-    val recentTransfers: List<DriveTransferRecord> = emptyList()
+    val recentTransfers: List<DriveTransferRecord> = emptyList(),
+    val messagesMeta: MessagesMetaState = MessagesMetaState()
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -107,7 +110,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             lockState = manager.getLockState(),
             serverConfig = manager.loadServerConfig(),
             accountProfiles = manager.loadAccountProfiles(),
-            dashboardConfig = manager.loadDashboardConfig()
+            dashboardConfig = manager.loadDashboardConfig(),
+            messagesMeta = manager.loadMessagesMeta()
         )
     )
     val state: StateFlow<VaultUiState> = _state.asStateFlow()
@@ -412,7 +416,52 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectThread(threadKey: String?) {
-        _state.value = _state.value.copy(activeThreadKey = threadKey)
+        val nextMeta = if (threadKey != null) {
+            _state.value.messagesMeta.markRead(threadKey).also { manager.saveMessagesMeta(it) }
+        } else _state.value.messagesMeta
+        _state.value = _state.value.copy(activeThreadKey = threadKey, messagesMeta = nextMeta)
+    }
+
+    fun showStatus(message: String) {
+        _state.value = _state.value.copy(statusMessage = message)
+    }
+
+    // --- Fossify Messages Metadata (Pin, Archive, Unread, Scheduled SMS) ---
+
+    private fun updateMessagesMeta(transform: (MessagesMetaState) -> MessagesMetaState) {
+        val next = transform(_state.value.messagesMeta)
+        manager.saveMessagesMeta(next)
+        _state.value = _state.value.copy(messagesMeta = next)
+    }
+
+    fun togglePinThread(threadKey: String) = updateMessagesMeta { it.togglePin(threadKey) }
+    fun toggleArchiveThread(threadKey: String) = updateMessagesMeta { it.toggleArchive(threadKey) }
+    fun toggleUnreadThread(threadKey: String) = updateMessagesMeta { it.toggleUnread(threadKey) }
+
+    fun scheduleSms(
+        address: String,
+        body: String,
+        delayMinutes: Long,
+        simLabel: String,
+        subscriptionId: Int?,
+        encryptOnWire: Boolean
+    ) {
+        val entry = ScheduledSmsEntry(
+            id = "sched_${UUID.randomUUID().toString().take(8)}",
+            address = address.trim(),
+            body = body.trim(),
+            scheduledAtMs = System.currentTimeMillis() + delayMinutes * 60_000L,
+            simSlotLabel = simLabel,
+            subscriptionId = subscriptionId,
+            encryptOnWire = encryptOnWire
+        )
+        updateMessagesMeta { it.addScheduled(entry) }
+        _state.value = _state.value.copy(statusMessage = "SMS scheduled in $delayMinutes min ($simLabel).")
+    }
+
+    fun cancelScheduledSms(id: String) {
+        updateMessagesMeta { it.removeScheduled(id) }
+        _state.value = _state.value.copy(statusMessage = "Scheduled SMS cancelled.")
     }
 
     fun clearBanner() {
@@ -529,6 +578,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             serverConfig = manager.loadServerConfig(),
             accountProfiles = manager.loadAccountProfiles(),
             dashboardConfig = manager.loadDashboardConfig(),
+            messagesMeta = manager.loadMessagesMeta(),
             messengerThreads = manager.getUnifiedMessengerThreads(),
             galleryAssets = manager.galleryCollector.listEncryptedGallery(),
             memoirEntries = manager.notesRepo.listMemoirEntries(),
@@ -718,7 +768,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         body: String,
         encryptOnWire: Boolean,
         peerSecret: String,
-        attachment: PendingChatAttachment? = null
+        attachment: PendingChatAttachment? = null,
+        subscriptionId: Int? = null
     ) {
         if (body.isBlank() && attachment == null) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -729,7 +780,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     encryptOnWire = encryptOnWire,
                     peerSharedSecret = peerSecret,
                     deviceId = manager.getOrCreateDeviceId(),
-                    attachment = attachment
+                    attachment = attachment,
+                    subscriptionId = subscriptionId
                 )
                 refreshAllInternal()
                 _state.value = _state.value.copy(

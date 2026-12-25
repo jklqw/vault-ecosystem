@@ -19,7 +19,9 @@ import ir.jklqw.vaultsync.core.network.LocalMockDriveTransport
 import ir.jklqw.vaultsync.core.network.PinnedHttpsDriveTransport
 import ir.jklqw.vaultsync.core.network.ServerConfigStore
 import ir.jklqw.vaultsync.core.model.OverviewDashboardConfig
+import ir.jklqw.vaultsync.core.model.MessagesMetaState
 import ir.jklqw.vaultsync.core.storage.DashboardPrefsStore
+import ir.jklqw.vaultsync.core.storage.MessagesMetaStore
 import ir.jklqw.vaultsync.core.storage.EncryptedVaultDb
 import ir.jklqw.vaultsync.core.storage.VaultBootstrapCodec
 import ir.jklqw.vaultsync.core.sync.DriveSyncEngine
@@ -53,6 +55,7 @@ class VaultManager(private val context: Context) {
     val serverConfigStore = ServerConfigStore(context)
     val accountProfileStore = AccountProfileStore(context)
     val dashboardPrefsStore = DashboardPrefsStore(context)
+    val messagesMetaStore = MessagesMetaStore(context)
 
     private val localMockTransport = LocalMockDriveTransport(context)
     private val pinnedHttpsTransport = PinnedHttpsDriveTransport { serverConfigStore.load() }
@@ -334,6 +337,9 @@ class VaultManager(private val context: Context) {
 
     fun loadDashboardConfig(): OverviewDashboardConfig = dashboardPrefsStore.load()
     fun saveDashboardConfig(cfg: OverviewDashboardConfig) = dashboardPrefsStore.save(cfg)
+
+    fun loadMessagesMeta(): MessagesMetaState = messagesMetaStore.load()
+    fun saveMessagesMeta(meta: MessagesMetaState) = messagesMetaStore.save(meta)
 
     companion object {
         private const val META_SALT = "vault_salt_b64"
