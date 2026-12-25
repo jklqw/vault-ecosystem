@@ -1362,15 +1362,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     "csv" -> SyncBoardDocType.SHEET
                     else -> SyncBoardDocType.DOC
                 }
-                manager.notesRepo.saveSyncBoardDoc(
+                manager.notesRepo.saveSyncBoardDocument(
                     title = name,
-                    docType = docType,
+                    type = docType,
                     content = body,
                     mimeType = mime,
+                    sourceAppHint = "MyFiles",
+                    deviceId = manager.getOrCreateDeviceId(),
                     folderPath = DriveFileManagerLogic.normalizePath(targetFolder),
-                    sizeBytes = bytes.size.toLong(),
-                    deviceId = manager.getOrCreateDeviceId()
+                    sizeBytes = bytes.size.toLong()
                 )
+                recordTransfer(name, "UPLOAD", "DONE", "Encrypted from phone storage")
                 refreshAllInternal()
                 _state.value = _state.value.copy(statusMessage = "Encrypted «$name» into Vault Drive.")
             }.onFailure { err ->
