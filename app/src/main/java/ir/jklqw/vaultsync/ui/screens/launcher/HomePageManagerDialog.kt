@@ -51,6 +51,7 @@ fun HomePageManagerDialog(
     onDismiss: () -> Unit,
     onJumpToPagerIndex: (Int) -> Unit,
     onEditWidgets: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onAddPage: () -> Unit,
     onRenameAppPage: (appPageIndex: Int, newTitle: String) -> Unit,
     onMoveAppPage: (fromAppIndex: Int, toAppIndex: Int) -> Unit,
@@ -196,10 +197,13 @@ fun HomePageManagerDialog(
                         Text("+ Add App Page")
                     }
                     OutlinedButton(
-                        onClick = onDismiss,
+                        onClick = {
+                            onDismiss()
+                            onOpenSettings()
+                        },
                         shape = RoundedCornerShape(16.dp)
                     ) {
-                        Text("Close")
+                        Text("Settings")
                     }
                 }
             }

@@ -132,17 +132,23 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private var focusTickerJob: Job? = null
 
     private val _state = MutableStateFlow(
-        VaultUiState(
-            lockState = manager.getLockState(),
-            serverConfig = manager.loadServerConfig(),
-            accountProfiles = manager.loadAccountProfiles(),
-            dashboardConfig = manager.loadDashboardConfig(),
-            messagesMeta = manager.loadMessagesMeta(),
-            favoriteContactIds = manager.loadFavoriteContactIds(),
-            speedDials = manager.loadSpeedDials(),
-            launcherWorkspace = manager.loadLauncherWorkspace(),
-            launcherPrivacy = manager.loadLauncherPrivacy()
-        )
+        run {
+            val initialCfg = manager.loadServerConfig()
+            val initialLock = manager.getLockState()
+            VaultUiState(
+                lockState = initialLock,
+                showInitialSetup = (initialLock == VaultLockState.UNLOCKED) && !initialCfg.onboardingCompleted,
+                setupReadiness = inspectSetupReadiness(),
+                serverConfig = initialCfg,
+                accountProfiles = manager.loadAccountProfiles(),
+                dashboardConfig = manager.loadDashboardConfig(),
+                messagesMeta = manager.loadMessagesMeta(),
+                favoriteContactIds = manager.loadFavoriteContactIds(),
+                speedDials = manager.loadSpeedDials(),
+                launcherWorkspace = manager.loadLauncherWorkspace(),
+                launcherPrivacy = manager.loadLauncherPrivacy()
+            )
+        }
     )
     val state: StateFlow<VaultUiState> = _state.asStateFlow()
 
@@ -394,7 +400,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onHomeButtonPressed() {
+        // Never abort Initial Setup when Android sends CATEGORY_HOME immediately after ROLE_HOME is granted!
+        val keepSetupOpen = _state.value.showInitialSetup ||
+            (manager.isUnlocked && !manager.loadServerConfig().onboardingCompleted)
         _state.value = _state.value.copy(
+            showInitialSetup = keepSetupOpen,
+            setupReadiness = inspectSetupReadiness(),
             showAppDrawer = false,
             showSpotlightSearch = false,
             showSettings = false,
@@ -558,8 +569,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val unwrapped = manager.biometricPasskeyStore.unwrapPassphrase() ?: return false
         return try {
             manager.unlock(unwrapped)
+            _state.value = _state.value.copy(
+                lockState = VaultLockState.UNLOCKED,
+                showInitialSetup = !cfg.onboardingCompleted,
+                setupReadiness = inspectSetupReadiness()
+            )
             refreshAll()
-            triggerAutoSyncIfDue(force = false)
+            if (cfg.onboardingCompleted) {
+                triggerAutoSyncIfDue(force = false)
+            }
             true
         } catch (_: Exception) {
             false

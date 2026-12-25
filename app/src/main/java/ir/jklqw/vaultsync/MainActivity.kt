@@ -713,6 +713,10 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onToggleFocus = viewModel::toggleFocusTimer,
                                 onOpenSpotlight = viewModel::openSpotlightSearch,
+                                onOpenSettings = {
+                                    if (isVaultLocked) quickUnlockReason = "Unlock VaultSync to open Settings"
+                                    else viewModel.openSettings()
+                                },
                                 onLockOrUnlock = {
                                     if (isVaultLocked) quickUnlockReason = "Unlock VaultSync"
                                     else viewModel.lockVault()

@@ -563,6 +563,7 @@ fun OverviewScreen(
                 pagerScope.launch { pagerState.animateScrollToPage(0) }
                 isEditing = true
             },
+            onOpenSettings = if (isVaultLocked) onRequestUnlock else onOpenSettings,
             onAddPage = onAddHomePage,
             onRenameAppPage = onRenameHomePage,
             onMoveAppPage = onMoveHomePage,

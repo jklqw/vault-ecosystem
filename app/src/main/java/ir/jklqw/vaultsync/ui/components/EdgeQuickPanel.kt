@@ -88,6 +88,7 @@ fun EdgeQuickPanelOverlay(
     onToggleFirewall: () -> Unit,
     onToggleFocus: () -> Unit,
     onOpenSpotlight: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onLockOrUnlock: () -> Unit,
     onNotify: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -277,9 +278,15 @@ fun EdgeQuickPanelOverlay(
                             panelOpen = false
                             onOpenSpotlight()
                         }
+                        EdgeToolPill("Settings", "Vault", false, OneUiColors.AccentPrimary, Modifier.weight(1f)) {
+                            panelOpen = false
+                            onOpenSettings()
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         EdgeToolPill(
-                            title = if (isVaultLocked) "Unlock" else "Lock",
-                            subtitle = "Vault",
+                            title = if (isVaultLocked) "Unlock Vault" else "Lock Vault Now",
+                            subtitle = if (isVaultLocked) "Locked" else "Unlocked",
                             active = !isVaultLocked,
                             accent = OneUiColors.CallMissedRed,
                             modifier = Modifier.weight(1f)
