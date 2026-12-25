@@ -41,11 +41,15 @@ import ir.jklqw.vaultsync.core.model.ContactVaultEntry
 import ir.jklqw.vaultsync.modules.ai.ModelDirectory
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 
+/**
+ * Unified "New conversation" screen:
+ * Single `To:` search bar where phone numbers, contacts, and model handles appear seamlessly together
+ * with zero separate AI tabs or sections.
+ */
 @Composable
 fun MessagesNewChatScreen(
     contacts: List<ContactVaultEntry>,
     defaultModel: String,
-    startInAiMode: Boolean,
     onBack: () -> Unit,
     onPickContact: (phone: String) -> Unit,
     onPickModel: (modelId: String) -> Unit
@@ -61,11 +65,12 @@ fun MessagesNewChatScreen(
     }
 
     val matchingModels = remember(toQuery, defaultModel) {
-        ModelDirectory.search(toQuery, defaultModel)
+        if (toQuery.isBlank()) ModelDirectory.search("", defaultModel).take(4)
+        else ModelDirectory.search(toQuery, defaultModel)
     }
 
     val isPhone = remember(toQuery) { ModelDirectory.isLikelyPhoneNumber(toQuery) }
-    val showCustomModel = remember(toQuery, matchingModels, isPhone) {
+    val showCustomHandle = remember(toQuery, matchingModels, isPhone) {
         val t = toQuery.trim()
         t.length >= 2 && !isPhone && matchingModels.none { it.id.equals(t, ignoreCase = true) }
     }
@@ -94,7 +99,7 @@ fun MessagesNewChatScreen(
             }
             Spacer(Modifier.width(4.dp))
             Text(
-                text = if (startInAiMode) "New AI Conversation" else "New Conversation",
+                text = "New conversation",
                 color = OneUiColors.TextPrimary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Medium
@@ -109,17 +114,11 @@ fun MessagesNewChatScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = if (startInAiMode) "Model" else "To",
-                color = OneUiColors.TextSecondary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium
-            )
+            Text("To", color = OneUiColors.TextSecondary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (toQuery.isEmpty()) {
                     Text(
-                        text = if (startInAiMode) "Search model (e.g. gemini, claude, qwen)"
-                        else "Type name, phone number, or AI model",
+                        text = "Type a name, phone number, or handle",
                         color = OneUiColors.TextSecondary,
                         fontSize = 14.sp,
                         maxLines = 1,
@@ -154,11 +153,11 @@ fun MessagesNewChatScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            if (isPhone && !startInAiMode) {
+            if (isPhone) {
                 item {
                     MsgRecipientRow(
-                        title = "Send SMS to ${toQuery.trim()}",
-                        subtitle = "Encrypted vault SMS",
+                        title = "Send to ${toQuery.trim()}",
+                        subtitle = "Start a new conversation",
                         avatarLabel = "#",
                         avatarColor = MsgOutgoingBlue,
                         onClick = { onPickContact(toQuery.trim()) }
@@ -166,37 +165,14 @@ fun MessagesNewChatScreen(
                 }
             }
 
-            if (startInAiMode || toQuery.isNotBlank()) {
-                if (matchingModels.isNotEmpty()) {
-                    item {
-                        Text(
-                            "AI Models",
-                            color = OneUiColors.AiAccent,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                    items(matchingModels, key = { "m_${it.id}" }) { model ->
-                        MsgRecipientRow(
-                            title = model.displayName,
-                            subtitle = model.description,
-                            avatarLabel = model.displayName.take(1).uppercase(),
-                            avatarColor = OneUiColors.AiAccent,
-                            onClick = { onPickModel(model.id) }
-                        )
-                    }
-                }
-            }
-
-            if (!startInAiMode && matchingContacts.isNotEmpty()) {
-                item {
-                    Text(
-                        "Contacts",
-                        color = OneUiColors.TextSecondary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            if (toQuery.isNotBlank()) {
+                items(matchingModels, key = { "m_${it.id}" }) { model ->
+                    MsgRecipientRow(
+                        title = model.displayName,
+                        subtitle = model.description,
+                        avatarLabel = model.displayName.take(1).uppercase(),
+                        avatarColor = msgAvatarColorFor(model.displayName),
+                        onClick = { onPickModel(model.id) }
                     )
                 }
                 items(matchingContacts, key = { "c_${it.id}" }) { contact ->
@@ -211,16 +187,37 @@ fun MessagesNewChatScreen(
                         )
                     }
                 }
-            }
-
-            if (showCustomModel) {
-                item {
+                if (showCustomHandle) {
+                    item {
+                        MsgRecipientRow(
+                            title = toQuery.trim(),
+                            subtitle = "Start chat with \"${toQuery.trim()}\"",
+                            avatarLabel = toQuery.trim().take(1).uppercase(),
+                            avatarColor = msgAvatarColorFor(toQuery.trim()),
+                            onClick = { onPickModel(toQuery.trim()) }
+                        )
+                    }
+                }
+            } else {
+                items(matchingContacts, key = { "c_${it.id}" }) { contact ->
+                    val phone = contact.phones.firstOrNull().orEmpty()
+                    if (phone.isNotBlank()) {
+                        MsgRecipientRow(
+                            title = contact.displayName,
+                            subtitle = phone,
+                            avatarLabel = contact.displayName.take(1).uppercase(),
+                            avatarColor = msgAvatarColorFor(contact.displayName),
+                            onClick = { onPickContact(phone) }
+                        )
+                    }
+                }
+                items(matchingModels, key = { "m_${it.id}" }) { model ->
                     MsgRecipientRow(
-                        title = toQuery.trim(),
-                        subtitle = "Start AI chat with custom model \"${toQuery.trim()}\"",
-                        avatarLabel = toQuery.trim().take(1).uppercase(),
-                        avatarColor = OneUiColors.AiAccent,
-                        onClick = { onPickModel(toQuery.trim()) }
+                        title = model.displayName,
+                        subtitle = model.description,
+                        avatarLabel = model.displayName.take(1).uppercase(),
+                        avatarColor = msgAvatarColorFor(model.displayName),
+                        onClick = { onPickModel(model.id) }
                     )
                 }
             }

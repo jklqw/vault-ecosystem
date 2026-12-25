@@ -151,11 +151,8 @@ object MessagesFossifyLogic {
         val scoped = when (subTab) {
             MessagesSubTab.ARCHIVED -> threads.filter { it.threadKey in meta.archivedKeys }
             MessagesSubTab.ALL -> threads.filter { it.threadKey !in meta.archivedKeys }
-            MessagesSubTab.SMS -> threads.filter {
-                it is MessengerThreadItem.SmsThread && it.threadKey !in meta.archivedKeys
-            }
-            MessagesSubTab.AI_CHAT -> threads.filter {
-                it is MessengerThreadItem.AiThread && it.threadKey !in meta.archivedKeys
+            MessagesSubTab.UNREAD -> threads.filter {
+                it.threadKey !in meta.archivedKeys && it.threadKey in meta.unreadKeys
             }
         }
 

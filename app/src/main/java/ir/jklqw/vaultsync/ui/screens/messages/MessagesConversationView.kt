@@ -231,9 +231,7 @@ fun MessagesConversationView(
 
     val listState = rememberLazyListState()
     val isAi = thread is MessengerThreadItem.AiThread
-    val avatarColor = remember(thread.title, isAi) {
-        if (isAi) OneUiColors.AiAccent else msgAvatarColorFor(thread.title)
-    }
+    val avatarColor = remember(thread.title) { msgAvatarColorFor(thread.title) }
     val initial = remember(thread.title) { thread.title.trim().firstOrNull()?.uppercase() ?: "?" }
 
     val filteredAiMsgs = remember(thread, inThreadQuery) {
@@ -302,7 +300,7 @@ fun MessagesConversationView(
                         val subtitle = when (thread) {
                             is MessengerThreadItem.SmsThread ->
                                 if (encryptSms && peerSecret.isNotBlank()) "End-to-end encrypted (ZK1)" else thread.address
-                            is MessengerThreadItem.AiThread -> "AI Model • ${thread.thread.model}"
+                            is MessengerThreadItem.AiThread -> thread.thread.model
                         }
                         Text(
                             text = subtitle,
@@ -369,7 +367,7 @@ fun MessagesConversationView(
                             }
                             if (thread is MessengerThreadItem.AiThread) {
                                 DropdownMenuItem(
-                                    text = { Text("Delete AI conversation", color = OneUiColors.CallMissedRed) },
+                                    text = { Text("Delete conversation", color = OneUiColors.CallMissedRed) },
                                     onClick = { showMoreMenu = false; onDeleteAiThread(thread.thread.id) }
                                 )
                             }
@@ -436,7 +434,7 @@ fun MessagesConversationView(
                         MessageBubble(
                             text = msg.content,
                             isMine = isMine,
-                            isAiBubble = !isMine,
+                            isAiBubble = false,
                             timestampMs = msg.timestampMs,
                             showTimestamp = !nextSame,
                             prevSame = prevSame,
@@ -711,7 +709,7 @@ fun MessagesConversationView(
                     Box(modifier = Modifier.weight(1f).padding(vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
                         if (draft.isEmpty()) {
                             Text(
-                                text = if (isAi) "Ask AI..." else "Text message",
+                                text = "Text message",
                                 color = OneUiColors.TextSecondary,
                                 fontSize = 15.sp
                             )
@@ -991,7 +989,7 @@ private fun AiTypingBubble() {
             tick = (tick + 1) % 3
         }
     }
-    Surface(color = OneUiColors.AiBubbleBg, shape = RoundedCornerShape(20.dp)) {
+    Surface(color = MsgIncomingSurface, shape = RoundedCornerShape(20.dp)) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1002,7 +1000,7 @@ private fun AiTypingBubble() {
                     modifier = Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (i == tick) OneUiColors.AiAccent else Color(0xFF55575E))
+                        .background(if (i == tick) Color(0xFF8AB4F8) else Color(0xFF55575E))
                 )
             }
         }

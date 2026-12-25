@@ -303,7 +303,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         if (clean.isEmpty()) return
         val model = manager.loadServerConfig().aiModelName.ifBlank { "gemini-2.5-flash" }
         _state.value = _state.value.copy(
-            navState = _state.value.navState.selectMessagesTab(MessagesSubTab.AI_CHAT)
+            navState = _state.value.navState.selectMessagesTab(MessagesSubTab.ALL)
         )
         startModelConversation(
             modelId = model,
@@ -1071,7 +1071,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val clean = phoneNumber.trim()
         if (clean.isEmpty()) return
         _state.value = _state.value.copy(
-            navState = _state.value.navState.selectMessagesTab(MessagesSubTab.SMS),
+            navState = _state.value.navState.selectMessagesTab(MessagesSubTab.ALL),
             activeThreadKey = "sms:$clean"
         )
     }

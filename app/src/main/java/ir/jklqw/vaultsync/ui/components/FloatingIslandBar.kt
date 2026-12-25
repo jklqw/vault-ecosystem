@@ -430,7 +430,7 @@ private fun MessagesSubTabIcon(tab: MessagesSubTab, tint: Color) {
                 }
                 drawPath(p, tint, style = stroke)
             }
-            MessagesSubTab.SMS -> {
+            MessagesSubTab.UNREAD -> {
                 drawRoundRect(tint, Offset(w * 0.14f, h * 0.24f), Size(w * 0.72f, h * 0.52f), CornerRadius(3.dp.toPx()), style = stroke)
                 val flap = Path().apply {
                     moveTo(w * 0.18f, h * 0.28f)
@@ -438,18 +438,7 @@ private fun MessagesSubTabIcon(tab: MessagesSubTab, tint: Color) {
                     lineTo(w * 0.82f, h * 0.28f)
                 }
                 drawPath(flap, tint, style = stroke)
-            }
-            MessagesSubTab.AI_CHAT -> {
-                // 4-point sparkle
-                val star = Path().apply {
-                    moveTo(w * 0.50f, h * 0.10f)
-                    quadraticTo(w * 0.52f, h * 0.48f, w * 0.90f, h * 0.50f)
-                    quadraticTo(w * 0.52f, h * 0.52f, w * 0.50f, h * 0.90f)
-                    quadraticTo(w * 0.48f, h * 0.52f, w * 0.10f, h * 0.50f)
-                    quadraticTo(w * 0.48f, h * 0.48f, w * 0.50f, h * 0.10f)
-                    close()
-                }
-                drawPath(star, tint, style = stroke)
+                drawCircle(OneUiColors.SimBlue, radius = 2.6.dp.toPx(), center = Offset(w * 0.82f, h * 0.22f))
             }
             MessagesSubTab.ARCHIVED -> {
                 drawRoundRect(tint, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.18f), CornerRadius(2.dp.toPx()), style = stroke)

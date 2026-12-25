@@ -109,7 +109,6 @@ fun MessengerScreen(
         MessagesNewChatScreen(
             contacts = state.contacts,
             defaultModel = state.serverConfig.aiModelName,
-            startInAiMode = selectedSubTab == MessagesSubTab.AI_CHAT,
             onBack = { showNewChat = false },
             onPickContact = { address ->
                 showNewChat = false

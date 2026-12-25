@@ -10,7 +10,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -64,10 +62,10 @@ import ir.jklqw.vaultsync.ui.navigation.MessagesSubTab
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 
 /**
- * FossifyOrg/Messages-inspired Inbox View:
+ * Unified FossifyOrg/Messages-inspired Inbox View (`All | Unread | Archive`):
+ * - All conversations live together in a single chronological feed (zero separate AI section/tabs/badges)
  * - Pin / Archive / Mark Unread / Delete via long-press selection bar or horizontal swipe
  * - One-tap OTP verification code copy chip directly on SMS rows
- * - Clean separation of AI Chat hub (with quick model launcher chips) vs SMS inbox vs Archived
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -97,16 +95,16 @@ fun MessagesThreadList(
         MessagesFossifyLogic.filterAndSortThreads(state.messengerThreads, meta, selectedSubTab, searchQuery)
     }
 
-    val quickContacts = remember(state.contacts, searchQuery, selectedSubTab) {
-        if (searchQuery.isBlank() || selectedSubTab == MessagesSubTab.AI_CHAT) emptyList()
+    val quickContacts = remember(state.contacts, searchQuery) {
+        if (searchQuery.isBlank()) emptyList()
         else state.contacts.filter {
             it.displayName.contains(searchQuery, ignoreCase = true) ||
                 it.phones.any { p -> p.contains(searchQuery, ignoreCase = true) }
         }.take(4)
     }
 
-    val quickModels = remember(searchQuery, state.serverConfig.aiModelName, selectedSubTab) {
-        if (searchQuery.isBlank() || selectedSubTab == MessagesSubTab.SMS) emptyList()
+    val quickModels = remember(searchQuery, state.serverConfig.aiModelName) {
+        if (searchQuery.isBlank()) emptyList()
         else ModelDirectory.search(searchQuery, state.serverConfig.aiModelName).take(5)
     }
 
@@ -122,7 +120,7 @@ fun MessagesThreadList(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 152.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // Top Search Pill + Avatar
+            // Top Search Pill + Account Avatar
             item {
                 Row(
                     modifier = Modifier
@@ -139,10 +137,9 @@ fun MessagesThreadList(
                         if (searchQuery.isEmpty()) {
                             Text(
                                 text = when (selectedSubTab) {
-                                    MessagesSubTab.AI_CHAT -> "Search AI threads or models"
+                                    MessagesSubTab.UNREAD -> "Search unread messages"
                                     MessagesSubTab.ARCHIVED -> "Search archived conversations"
-                                    MessagesSubTab.SMS -> "Search SMS or contacts"
-                                    MessagesSubTab.ALL -> "Search messages, contacts, or AI"
+                                    MessagesSubTab.ALL -> "Search messages or contacts"
                                 },
                                 color = OneUiColors.TextSecondary,
                                 fontSize = 14.5.sp,
@@ -197,7 +194,7 @@ fun MessagesThreadList(
                 Spacer(Modifier.height(8.dp))
             }
 
-            // Fossify-style Contextual Thread Action Bar on Long-Press
+            // Long-press contextual action bar
             item {
                 AnimatedVisibility(visible = selectedThread != null) {
                     selectedThread?.let { th ->
@@ -263,43 +260,8 @@ fun MessagesThreadList(
                 }
             }
 
-            // Dedicated AI Quick Model Launcher Strip when on AI tab
-            if (selectedSubTab == MessagesSubTab.AI_CHAT && searchQuery.isBlank()) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            "Quick Start AI Model",
-                            color = OneUiColors.AiAccent,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf("gemini-2.5-flash", "gemini-2.5-pro", "claude-sonnet-4", "qwen-2.5-72b", "deepseek-r1").forEach { modelId ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(OneUiColors.AiBubbleBg)
-                                        .border(1.dp, OneUiColors.AiAccent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                                        .clickable { onStartModelConversation(modelId) }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                                ) {
-                                    Text(modelId, color = OneUiColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(4.dp))
-                    }
-                }
-            }
-
-            // Scheduled SMS Queue Banner (Fossify Messages style)
-            if (meta.scheduledSms.isNotEmpty() && selectedSubTab != MessagesSubTab.AI_CHAT) {
+            // Scheduled SMS Queue Banner
+            if (meta.scheduledSms.isNotEmpty() && selectedSubTab == MessagesSubTab.ALL) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -313,7 +275,7 @@ fun MessagesThreadList(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                "Scheduled SMS (${meta.scheduledSms.size})",
+                                "Scheduled messages (${meta.scheduledSms.size})",
                                 color = Color(0xFFF59E0B),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -350,7 +312,7 @@ fun MessagesThreadList(
             }
 
             // Default SMS Role Prompt
-            if (!state.setupReadiness.isDefaultSms && searchQuery.isBlank() && selectedSubTab != MessagesSubTab.AI_CHAT) {
+            if (!state.setupReadiness.isDefaultSms && searchQuery.isBlank() && selectedSubTab == MessagesSubTab.ALL) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -390,12 +352,12 @@ fun MessagesThreadList(
                 }
             }
 
-            // Live Search Matches (Phone number, Contacts, AI Models)
+            // Live unified search matches (phone numbers, contacts, and model handles together)
             if (searchQuery.isNotBlank() && (quickContacts.isNotEmpty() || quickModels.isNotEmpty() || ModelDirectory.isLikelyPhoneNumber(searchQuery))) {
                 if (ModelDirectory.isLikelyPhoneNumber(searchQuery)) {
                     item {
                         MsgRecipientRow(
-                            title = "Send SMS to ${searchQuery.trim()}",
+                            title = "Send to ${searchQuery.trim()}",
                             subtitle = "Start a new conversation",
                             avatarLabel = "#",
                             avatarColor = MsgOutgoingBlue,
@@ -420,7 +382,7 @@ fun MessagesThreadList(
                         title = model.displayName,
                         subtitle = model.description,
                         avatarLabel = model.displayName.take(1).uppercase(),
-                        avatarColor = OneUiColors.AiAccent,
+                        avatarColor = msgAvatarColorFor(model.displayName),
                         onClick = { onStartModelConversation(model.id) }
                     )
                 }
@@ -429,7 +391,7 @@ fun MessagesThreadList(
                 }
             }
 
-            // Conversation List
+            // Unified Chronological Conversation List
             if (matchingThreads.isEmpty() && searchQuery.isBlank()) {
                 item {
                     Column(
@@ -451,8 +413,8 @@ fun MessagesThreadList(
                         Text(
                             text = when (selectedSubTab) {
                                 MessagesSubTab.ARCHIVED -> "No archived conversations"
-                                MessagesSubTab.AI_CHAT -> "No AI chats yet"
-                                else -> "No conversations yet"
+                                MessagesSubTab.UNREAD -> "All caught up"
+                                MessagesSubTab.ALL -> "No conversations yet"
                             },
                             color = OneUiColors.TextPrimary,
                             fontSize = 16.5.sp,
@@ -461,9 +423,9 @@ fun MessagesThreadList(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = when (selectedSubTab) {
-                                MessagesSubTab.ARCHIVED -> "Long-press or swipe right on any chat to archive it."
-                                MessagesSubTab.AI_CHAT -> "Tap any model chip above or Start chat to begin an encrypted AI session."
-                                else -> "Long-press a thread to Pin, Archive, or Mark Unread."
+                                MessagesSubTab.ARCHIVED -> "Swipe right or long-press any conversation to archive it."
+                                MessagesSubTab.UNREAD -> "Unread messages will appear here."
+                                MessagesSubTab.ALL -> "Tap Start chat to message a contact, phone number, or handle."
                             },
                             color = OneUiColors.TextSecondary,
                             fontSize = 12.5.sp
@@ -520,11 +482,11 @@ fun MessagesThreadList(
             }
         }
 
-        // Start Chat FAB
+        // Single unified "Start chat" FAB
         Surface(
             onClick = onOpenNewChat,
             shape = RoundedCornerShape(18.dp),
-            color = if (selectedSubTab == MessagesSubTab.AI_CHAT) Color(0xFF4C1D95) else Color(0xFF004A77),
+            color = Color(0xFF004A77),
             shadowElevation = 6.dp,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -536,13 +498,10 @@ fun MessagesThreadList(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                MsgChatBubbleIcon(
-                    color = if (selectedSubTab == MessagesSubTab.AI_CHAT) Color(0xFFE9D5FF) else Color(0xFFC2E7FF),
-                    size = 18.dp
-                )
+                MsgChatBubbleIcon(color = Color(0xFFC2E7FF), size = 18.dp)
                 Text(
-                    text = if (selectedSubTab == MessagesSubTab.AI_CHAT) "New AI chat" else "Start chat",
-                    color = if (selectedSubTab == MessagesSubTab.AI_CHAT) Color(0xFFE9D5FF) else Color(0xFFC2E7FF),
+                    text = "Start chat",
+                    color = Color(0xFFC2E7FF),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -564,10 +523,7 @@ private fun FossifyThreadRow(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isAi = item is MessengerThreadItem.AiThread
-    val avatarColor = remember(item.title, isAi) {
-        if (isAi) OneUiColors.AiAccent else msgAvatarColorFor(item.title)
-    }
+    val avatarColor = remember(item.title) { msgAvatarColorFor(item.title) }
     val initial = remember(item.title) { item.title.trim().firstOrNull()?.uppercase() ?: "?" }
     val isEncryptedSms = item is MessengerThreadItem.SmsThread && item.hasWireEncrypted
     val timeStr = remember(item.lastTimestampMs) { formatMsgTime(item.lastTimestampMs) }
@@ -618,18 +574,6 @@ private fun FossifyThreadRow(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (isAi) {
-                            Text(
-                                text = "AI",
-                                color = OneUiColors.AiAccent,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(OneUiColors.AiAccent.copy(alpha = 0.18f))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
-                        }
                         if (isPinned) {
                             Text(
                                 text = "PIN",
@@ -685,7 +629,6 @@ private fun FossifyThreadRow(
             }
         }
 
-        // Fossify-style One-Tap OTP Copy Pill directly in inbox
         if (otpCode != null) {
             Row(
                 modifier = Modifier

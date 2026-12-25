@@ -400,4 +400,44 @@ class CoreCodecsTest {
         val reordered = OverviewDashboardConfig(list).reorderByType(GadgetType.CLOCK_CALENDAR, GadgetType.COMPASS)
         assertEquals(GadgetType.CLOCK_CALENDAR, reordered.gadgets.first().type)
     }
+
+    @Test
+    fun samsungPhoneLogicFormatsNumbersAndResolvesSpeedDial() {
+        assertEquals(listOf(PhoneSubTab.KEYPAD, PhoneSubTab.RECENTS, PhoneSubTab.CONTACTS), PhoneSubTab.entries)
+        assertEquals("0912 345 6789", PhoneFossifyLogic.formatDialNumberDisplay("09123456789"))
+        assertEquals("555-123-4567", PhoneFossifyLogic.formatDialNumberDisplay("5551234567"))
+        val speedDials = mapOf("2" to "+989121112233", "3" to "   ")
+        assertEquals("+989121112233", PhoneFossifyLogic.resolveSpeedDial("2", speedDials))
+        assertEquals(null, PhoneFossifyLogic.resolveSpeedDial("3", speedDials))
+    }
+
+    @Test
+    fun unifiedMessagesTabsHaveNoSeparateAiPartAndFilterUnreadCleanly() {
+        assertEquals(listOf(MessagesSubTab.ALL, MessagesSubTab.UNREAD, MessagesSubTab.ARCHIVED), MessagesSubTab.entries)
+        val sms = MessengerThreadItem.SmsThread(
+            address = "+989120001",
+            displayTitle = "Ali",
+            messages = listOf(SmsVaultEntry("s1", "+989120001", "Hello", false, false, 1000L, "")),
+            hasWireEncrypted = false,
+            lastTimestampMs = 1000L
+        )
+        val model = MessengerThreadItem.AiThread(
+            ir.jklqw.vaultsync.core.model.AiChatThread(
+                id = "ai_1",
+                title = "gemini-2.5-flash",
+                model = "gemini-2.5-flash",
+                systemPrompt = "",
+                messages = emptyList(),
+                lastMessageAtMs = 2000L,
+                createdAt = "",
+                updatedAt = "",
+                rev = 1
+            )
+        )
+        val meta = MessagesMetaState().toggleUnread(model.threadKey)
+        val all = MessagesFossifyLogic.filterAndSortThreads(listOf(sms, model), meta, MessagesSubTab.ALL, "")
+        assertEquals(2, all.size)
+        val unread = MessagesFossifyLogic.filterAndSortThreads(listOf(sms, model), meta, MessagesSubTab.UNREAD, "")
+        assertEquals(listOf(model.threadKey), unread.map { it.threadKey })
+    }
 }
