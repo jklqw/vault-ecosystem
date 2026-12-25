@@ -68,6 +68,7 @@ fun InitialSetupScreen(
     firewallRunning: Boolean,
     onRequestDialerRole: () -> Unit,
     onRequestSmsRole: () -> Unit,
+    onRequestHomeRole: () -> Unit = {},
     onRequestCallsAndContactsPerms: () -> Unit,
     onRequestSmsPerms: () -> Unit,
     onRequestMediaPerms: () -> Unit,
@@ -234,6 +235,7 @@ fun InitialSetupScreen(
                         when (currentStep) {
                             0 -> CallsAndMessagesStep(
                                 readiness = readiness,
+                                onRequestHomeRole = onRequestHomeRole,
                                 onRequestDialerRole = onRequestDialerRole,
                                 onRequestSmsRole = onRequestSmsRole,
                                 onRequestCallsAndContactsPerms = onRequestCallsAndContactsPerms,
@@ -338,11 +340,22 @@ fun InitialSetupScreen(
 @Composable
 private fun CallsAndMessagesStep(
     readiness: SetupReadiness,
+    onRequestHomeRole: () -> Unit,
     onRequestDialerRole: () -> Unit,
     onRequestSmsRole: () -> Unit,
+    onRequestHomeRole: () -> Unit = {},
     onRequestCallsAndContactsPerms: () -> Unit,
     onRequestSmsPerms: () -> Unit
 ) {
+    SetupActionCard(
+        badge = "HOME",
+        badgeColor = Color(0xFF6366F1),
+        title = "لانچر صفحه اصلی (Default Home Launcher)",
+        subtitle = "استفاده از VaultSync به عنوان صفحه اصلی گوشی با داشبورد Bento و App Drawer",
+        connected = readiness.isDefaultHome,
+        actionLabel = if (readiness.isDefaultHome) "متصل" else "تنظیم لانچر",
+        onClick = onRequestHomeRole
+    )
     SetupActionCard(
         badge = "TEL",
         badgeColor = OneUiColors.CallOutgoingGreen,

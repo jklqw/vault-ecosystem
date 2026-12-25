@@ -12,7 +12,8 @@ import androidx.compose.ui.graphics.Color
 enum class VaultThemeMode(val label: String) {
     AMOLED("AMOLED"),
     DARK("Dark"),
-    LIGHT("Light");
+    LIGHT("Light"),
+    WALLPAPER("Wallpaper");
 
     companion object {
         fun fromStored(raw: String?): VaultThemeMode =
@@ -69,11 +70,22 @@ private val LightPalette = VaultPalette(
     textSecondary = Color(0xFF5A6072)
 )
 
+private val WallpaperGlassPalette = VaultPalette(
+    background = Color(0x66000000),
+    cardSurface = Color(0xCC14151B),
+    cardElevated = Color(0xDD1F222C),
+    islandSurface = Color(0xE01A1C24),
+    islandActivePill = Color(0xFF3D4258),
+    islandBorder = Color(0x55FFFFFF),
+    hairline = Color(0x33FFFFFF),
+    textPrimary = Color(0xFFF7F8FC),
+    textSecondary = Color(0xFFB5BAC9)
+)
+
 val LocalVaultPalette = staticCompositionLocalOf { AmoledPalette }
 
 /**
- * Dynamic One UI color tokens that automatically reflect the active `VaultThemeMode`
- * (`AMOLED`, `DARK`, or `LIGHT`) across all screens while preserving static accent colors.
+ * Dynamic One UI color tokens reflecting `VaultThemeMode` (`AMOLED`, `DARK`, `LIGHT`, `WALLPAPER`).
  */
 object OneUiColors {
     @Volatile
@@ -112,6 +124,7 @@ fun VaultSyncTheme(
         VaultThemeMode.AMOLED -> AmoledPalette
         VaultThemeMode.DARK -> DarkSlatePalette
         VaultThemeMode.LIGHT -> LightPalette
+        VaultThemeMode.WALLPAPER -> WallpaperGlassPalette
     }
     OneUiColors.apply(palette)
 

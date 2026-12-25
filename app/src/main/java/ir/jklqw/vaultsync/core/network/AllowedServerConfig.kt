@@ -23,7 +23,9 @@ data class AllowedServerConfig(
     val syncGalleryWifiOnly: Boolean = true,
     val autoLockMinutes: Int = 5,
     val onboardingCompleted: Boolean = false,
-    val themeMode: String = "AMOLED"
+    val themeMode: String = "AMOLED",
+    val launcherDualModeLock: Boolean = true,
+    val drawerColumns: Int = 4
 )
 
 class ServerConfigStore(context: Context) {
@@ -65,7 +67,9 @@ class ServerConfigStore(context: Context) {
             syncGalleryWifiOnly = prefs.getBoolean("sync_gallery_wifi_only", true),
             autoLockMinutes = prefs.getInt("auto_lock_minutes", 5),
             onboardingCompleted = prefs.getBoolean("onboarding_completed", false),
-            themeMode = prefs.getString("theme_mode", "AMOLED") ?: "AMOLED"
+            themeMode = prefs.getString("theme_mode", "AMOLED") ?: "AMOLED",
+            launcherDualModeLock = prefs.getBoolean("launcher_dual_mode_lock", true),
+            drawerColumns = prefs.getInt("launcher_drawer_cols", 4).coerceIn(4, 5)
         )
     }
 
@@ -91,6 +95,8 @@ class ServerConfigStore(context: Context) {
             .putInt("auto_lock_minutes", config.autoLockMinutes)
             .putBoolean("onboarding_completed", config.onboardingCompleted)
             .putString("theme_mode", config.themeMode)
+            .putBoolean("launcher_dual_mode_lock", config.launcherDualModeLock)
+            .putInt("launcher_drawer_cols", config.drawerColumns.coerceIn(4, 5))
             .apply()
     }
 }

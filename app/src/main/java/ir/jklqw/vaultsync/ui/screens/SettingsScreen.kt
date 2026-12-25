@@ -81,6 +81,7 @@ fun SettingsScreen(
     onRequestPermissions: () -> Unit,
     onRequestDialerRole: () -> Unit,
     onRequestSmsRole: () -> Unit,
+    onRequestHomeRole: () -> Unit = {},
     onOpenInitialSetup: () -> Unit,
     onSaveConfig: (AllowedServerConfig) -> Unit,
     onStartFirewall: (allAppsMode: Boolean) -> Unit,
@@ -109,6 +110,8 @@ fun SettingsScreen(
     var wifiOnlyGallery by remember(cfg) { mutableStateOf(cfg.syncGalleryWifiOnly) }
     var autoLockMins by remember(cfg) { mutableIntStateOf(cfg.autoLockMinutes) }
     var themeMode by remember(cfg) { mutableStateOf(VaultThemeMode.fromStored(cfg.themeMode)) }
+    var dualModeLock by remember(cfg) { mutableStateOf(cfg.launcherDualModeLock) }
+    var drawerCols by remember(cfg) { mutableIntStateOf(cfg.drawerColumns) }
     var showAppRules by remember { mutableStateOf(false) }
 
     val logs by TrafficAuditLog.entries.collectAsState()
@@ -135,7 +138,9 @@ fun SettingsScreen(
         syncGalleryWifiOnly = wifiOnlyGallery,
         autoLockMinutes = autoLockMins,
         onboardingCompleted = cfg.onboardingCompleted,
-        themeMode = themeMode.name
+        themeMode = themeMode.name,
+        launcherDualModeLock = dualModeLock,
+        drawerColumns = drawerCols
     )
 
     Column(
@@ -340,6 +345,54 @@ fun SettingsScreen(
                                     color = OneUiColors.TextPrimary,
                                     fontWeight = FontWeight.SemiBold
                                 )
+                                RoleStatusRow(
+                                    title = "Default Home Launcher",
+                                    granted = state.setupReadiness.isDefaultHome,
+                                    onAction = onRequestHomeRole
+                                )
+                                HorizontalDivider(color = OneUiColors.Hairline)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Dual-Mode Launcher Lock", color = OneUiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text("Keep everyday apps & sensors usable while encrypted Vault stays locked", color = OneUiColors.TextSecondary, fontSize = 11.sp)
+                                    }
+                                    Switch(
+                                        checked = dualModeLock,
+                                        onCheckedChange = {
+                                            dualModeLock = it
+                                            onSaveConfig(buildConfig().copy(launcherDualModeLock = it))
+                                        }
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("App Drawer Grid Columns", color = OneUiColors.TextPrimary, fontSize = 13.sp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(4, 5).forEach { cols ->
+                                            val active = drawerCols == cols
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(if (active) OneUiColors.IslandActivePill else OneUiColors.CardElevated)
+                                                    .clickable {
+                                                        drawerCols = cols
+                                                        onSaveConfig(buildConfig().copy(drawerColumns = cols))
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                                            ) {
+                                                Text("${cols} col", color = OneUiColors.TextPrimary, fontSize = 11.5.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(color = OneUiColors.Hairline)
                                 RoleStatusRow(
                                     title = "Default Phone App (Dialer)",
                                     granted = state.setupReadiness.isDefaultDialer,

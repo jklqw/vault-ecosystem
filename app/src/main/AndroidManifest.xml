@@ -45,6 +45,11 @@
     <!-- Voice Messages in Messenger (requested only when recording) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Android Home Launcher: enumerate installed launchable applications -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
@@ -66,10 +71,14 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:clearTaskOnLaunch="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
 
             <!-- Required for ROLE_SMS (Default SMS App) -->
