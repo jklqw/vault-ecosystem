@@ -287,7 +287,29 @@ data class SyncBoardDocument(
     val mimeType: String,
     val sourceAppHint: String,
     val updatedAt: String,
-    val rev: Int
+    val rev: Int,
+    val folderPath: String = "/",
+    val sizeBytes: Long = 0L
+)
+
+data class VaultDriveFolder(
+    val id: String,
+    val name: String,
+    val parentPath: String,
+    val updatedAt: String,
+    val rev: Int = 1
+) {
+    val fullPath: String
+        get() = if (parentPath == "/") "/$name" else "${parentPath.trimEnd('/')}/$name"
+}
+
+data class DriveTransferRecord(
+    val id: String,
+    val title: String,
+    val direction: String, // "UPLOAD" | "SYNC" | "EXPORT"
+    val status: String,    // "DONE" | "FAILED" | "RUNNING"
+    val detail: String,
+    val timestampMs: Long
 )
 
 data class MemoirEntry(

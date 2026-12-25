@@ -24,6 +24,9 @@ import ir.jklqw.vaultsync.core.model.BookmarkItem
 import ir.jklqw.vaultsync.core.model.CalendarVaultEntry
 import ir.jklqw.vaultsync.core.model.CallVaultEntry
 import ir.jklqw.vaultsync.core.model.ContactVaultEntry
+import ir.jklqw.vaultsync.core.model.DriveFileManagerLogic
+import ir.jklqw.vaultsync.core.model.DriveTransferRecord
+import ir.jklqw.vaultsync.core.model.VaultDriveFolder
 import ir.jklqw.vaultsync.core.model.GalleryAssetSummary
 import ir.jklqw.vaultsync.core.model.GalleryQualityPreset
 import ir.jklqw.vaultsync.core.model.InstalledAppRule
@@ -85,7 +88,10 @@ data class VaultUiState(
     val navState: VaultNavState = VaultNavState(),
     val accountProfiles: List<VaultAccountProfile> = emptyList(),
     val showSettings: Boolean = false,
-    val dashboardConfig: OverviewDashboardConfig = OverviewDashboardConfig.defaultConfig()
+    val dashboardConfig: OverviewDashboardConfig = OverviewDashboardConfig.defaultConfig(),
+    val driveFolders: List<VaultDriveFolder> = emptyList(),
+    val currentDrivePath: String = "/",
+    val recentTransfers: List<DriveTransferRecord> = emptyList()
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -527,6 +533,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             galleryAssets = manager.galleryCollector.listEncryptedGallery(),
             memoirEntries = manager.notesRepo.listMemoirEntries(),
             syncBoardDocs = manager.notesRepo.listSyncBoardDocuments(),
+            driveFolders = manager.notesRepo.listDriveFolders(),
             calendarEvents = manager.calendarCollector.listEncryptedEvents(),
             contacts = manager.contactsCollector.listEncryptedContacts(),
             bookmarks = manager.bookmarkManager.listBookmarks(),
@@ -563,6 +570,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val report = manager.syncWithDrive()
                 refreshAllInternal()
+                recordTransfer("All 9 Modules", "SYNC", "DONE", "Pushed ${report.pushed} • Verified ${report.hashesVerified}")
                 _state.value = _state.value.copy(
                     busy = false,
                     lastSync = report,
@@ -834,11 +842,116 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun importExternalFile(uri: Uri) {
+
+    // --- Drive File Manager Operations (Phase 4) ---
+
+    private fun recordTransfer(title: String, direction: String, status: String, detail: String) {
+        val rec = DriveTransferRecord(
+            id = "tr_${UUID.randomUUID().toString().take(8)}",
+            title = title,
+            direction = direction,
+            status = status,
+            detail = detail,
+            timestampMs = System.currentTimeMillis()
+        )
+        val next = (listOf(rec) + _state.value.recentTransfers).take(30)
+        _state.value = _state.value.copy(recentTransfers = next)
+    }
+
+    fun setCurrentDrivePath(path: String) {
+        _state.value = _state.value.copy(currentDrivePath = DriveFileManagerLogic.normalizePath(path))
+    }
+
+    fun createDriveFolder(name: String, parentPath: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val created = manager.notesRepo.createDriveFolder(
+                    name = name,
+                    parentPath = parentPath,
+                    deviceId = manager.getOrCreateDeviceId()
+                )
+                refreshAllInternal()
+                _state.value = _state.value.copy(statusMessage = "Folder «${created.name}» created.")
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(errorMessage = e.message)
+            }
+        }
+    }
+
+    fun createQuickDriveFile(title: String, content: String, folderPath: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val type = if (title.lowercase().endsWith(".csv")) SyncBoardDocType.SHEET
+            else if (title.lowercase().endsWith(".md")) SyncBoardDocType.MARKDOWN
+            else SyncBoardDocType.DOC
+            val doc = manager.notesRepo.saveSyncBoardDocument(
+                title = title,
+                type = type,
+                content = content,
+                deviceId = manager.getOrCreateDeviceId(),
+                folderPath = folderPath
+            )
+            refreshAllInternal()
+            recordTransfer(doc.title, "UPLOAD", "DONE", "Encrypted in $folderPath")
+            _state.value = _state.value.copy(statusMessage = "Encrypted «${doc.title}» in $folderPath")
+        }
+    }
+
+    fun renameDriveFile(docId: String, newTitle: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (manager.notesRepo.renameSyncBoardDocument(docId, newTitle, manager.getOrCreateDeviceId())) {
+                refreshAllInternal()
+                _state.value = _state.value.copy(statusMessage = "Renamed to «$newTitle».")
+            }
+        }
+    }
+
+    fun moveDriveFiles(docIds: List<String>, targetFolder: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val devId = manager.getOrCreateDeviceId()
+            var moved = 0
+            docIds.forEach { id ->
+                if (manager.notesRepo.moveSyncBoardDocument(id, targetFolder, devId)) moved++
+            }
+            refreshAllInternal()
+            _state.value = _state.value.copy(statusMessage = "Moved $moved item(s) to $targetFolder.")
+        }
+    }
+
+    fun deleteDriveItems(ids: List<String>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val devId = manager.getOrCreateDeviceId()
+            var deleted = 0
+            ids.forEach { id ->
+                if (manager.notesRepo.softDeleteSyncBoardItem(id, devId)) deleted++
+            }
+            refreshAllInternal()
+            _state.value = _state.value.copy(statusMessage = "Deleted $deleted item(s) (tombstone synced).")
+        }
+    }
+
+    fun exportDriveDocToUri(uri: Uri, docId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val decoded = manager.notesRepo.decodeDocumentBytes(docId)
+                    ?: throw IllegalStateException("File not found in vault.")
+                getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(decoded.second)
+                }
+                recordTransfer(decoded.first, "EXPORT", "DONE", "${decoded.second.size} bytes decrypted")
+                _state.value = _state.value.copy(statusMessage = "Decrypted & exported «${decoded.first}».")
+            } catch (e: Exception) {
+                recordTransfer(docId, "EXPORT", "FAILED", e.message ?: "Export error")
+                _state.value = _state.value.copy(errorMessage = "Export error: ${e.message}")
+            }
+        }
+    }
+
+    fun importExternalFile(uri: Uri, folderPath: String = "/") {
         viewModelScope.launch(Dispatchers.IO) {
             _state.value = _state.value.copy(busy = true, errorMessage = null)
             try {
-                val doc = manager.notesRepo.importExternalDocument(uri, manager.getOrCreateDeviceId())
+                val doc = manager.notesRepo.importExternalDocument(uri, manager.getOrCreateDeviceId(), folderPath)
+                recordTransfer(doc.title, "UPLOAD", "DONE", "Encrypted to $folderPath")
                 refreshAllInternal()
                 _state.value = _state.value.copy(
                     busy = false,

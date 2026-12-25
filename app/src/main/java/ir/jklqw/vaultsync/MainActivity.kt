@@ -64,6 +64,8 @@ class MainActivity : ComponentActivity() {
     private val viewModel: VaultViewModel by viewModels()
     private var pendingFirewallAllApps: Boolean = false
     private var pendingExportKind: String = "bootstrap"
+    private var pendingExportDocId: String? = null
+    private var pendingUploadFolderPath: String = "/"
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -92,7 +94,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            viewModel.importExternalFile(uri)
+            viewModel.importExternalFile(uri, pendingUploadFolderPath)
         }
     }
 
@@ -100,7 +102,13 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri != null) {
-            viewModel.writeExportToUri(uri, pendingExportKind)
+            val docId = pendingExportDocId
+            if (pendingExportKind == "drive_doc" && docId != null) {
+                viewModel.exportDriveDocToUri(uri, docId)
+                pendingExportDocId = null
+            } else {
+                viewModel.writeExportToUri(uri, pendingExportKind)
+            }
         }
     }
 
@@ -297,7 +305,20 @@ class MainActivity : ComponentActivity() {
                                     state = state,
                                     selectedSubTab = state.navState.driveTab,
                                     firewallRunning = firewallRunning,
-                                    onPickExternalFile = { documentPickerLauncher.launch(arrayOf("*/*")) },
+                                    onChangeDrivePath = viewModel::setCurrentDrivePath,
+                                    onPickUploadFile = { folder ->
+                                        pendingUploadFolderPath = folder
+                                        documentPickerLauncher.launch(arrayOf("*/*"))
+                                    },
+                                    onCreateFolder = viewModel::createDriveFolder,
+                                    onCreateQuickFile = viewModel::createQuickDriveFile,
+                                    onRenameFile = viewModel::renameDriveFile,
+                                    onMoveFiles = viewModel::moveDriveFiles,
+                                    onDeleteDriveItems = viewModel::deleteDriveItems,
+                                    onExportDecryptedFile = { docId, suggestedName ->
+                                        pendingExportDocId = docId
+                                        launchExport("drive_doc", suggestedName)
+                                    },
                                     onSyncNow = viewModel::syncWithDrive,
                                     onExportBootstrap = { launchExport("bootstrap", "vaultsync-backup.zkcal.json") },
                                     onOpenSettings = viewModel::openSettings,
