@@ -6,12 +6,24 @@ import hashlib
 import os
 import stat
 
+import pytest
 from sqlalchemy import select
 
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models import SandboxBlob, User
 from app.services.blob_store import resolve_blob_path
+
+SERVICE_TOKEN = "test-sandbox-service-token-abc123"
+
+
+@pytest.fixture(autouse=True)
+def _configure_service_token(monkeypatch):
+    monkeypatch.setattr(settings, "DRIVE_SANDBOX_SERVICE_TOKEN", SERVICE_TOKEN)
+
+
+def _auth_headers(owner: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {SERVICE_TOKEN}", "X-Strata-Owner": owner}
 
 
 def _blob_id(seed: bytes) -> str:
@@ -20,7 +32,7 @@ def _blob_id(seed: bytes) -> str:
 
 async def test_blob_full_crud_and_usage(client):
     owner = "owner-alpha"
-    headers = {"X-Strata-Owner": owner}
+    headers = _auth_headers(owner)
     payload = b"\x01\x02\x03opaque-encrypted-chunk" * 16
     bid = _blob_id(payload)
 
@@ -83,7 +95,7 @@ async def test_blob_full_crud_and_usage(client):
 
 
 async def test_blob_check_max_1000_ids(client):
-    headers = {"X-Strata-Owner": "owner-check"}
+    headers = _auth_headers("owner-check")
     too_many = [_blob_id(f"b-{i}".encode()) for i in range(1001)]
     resp = await client.post("/v1/blobs:check", headers=headers, json={"ids": too_many})
     assert resp.status_code == 400
@@ -91,7 +103,7 @@ async def test_blob_check_max_1000_ids(client):
 
 
 async def test_blob_list_prefix_and_cursor_pagination(client):
-    headers = {"X-Strata-Owner": "owner-list"}
+    headers = _auth_headers("owner-list")
     ids = sorted([_blob_id(f"item-{i}".encode()) for i in range(5)])
     for bid in ids:
         resp = await client.put(f"/v1/blobs/{bid}", headers=headers, content=b"x")
@@ -119,7 +131,7 @@ async def test_blob_list_prefix_and_cursor_pagination(client):
 
 async def test_blob_rejects_over_16mib_with_413(client, monkeypatch):
     monkeypatch.setattr(settings, "SANDBOX_BLOB_MAX_BYTES", 1024)
-    headers = {"X-Strata-Owner": "owner-big"}
+    headers = _auth_headers("owner-big")
     bid = _blob_id(b"big")
 
     resp = await client.put(f"/v1/blobs/{bid}", headers=headers, content=b"a" * 1025)
@@ -147,7 +159,7 @@ async def test_blob_enforces_owner_quota_with_507(client):
         user.storage_quota_bytes = 100
         await db.commit()
 
-    headers = {"X-Strata-Owner": user_id}
+    headers = _auth_headers(user_id)
     b1 = _blob_id(b"one")
     b2 = _blob_id(b"two")
 

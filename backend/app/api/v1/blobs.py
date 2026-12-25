@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 import aiofiles
-from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -14,6 +14,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.sandbox_auth import (
+    require_sandbox_owner,
+    require_sandbox_service_token,
+    validate_hex_cursor_or_prefix,
+)
 from app.db.session import get_db
 from app.models import SandboxBlob, User
 from app.services.blob_store import (
@@ -26,7 +31,11 @@ from app.services.blob_store import (
     resolve_blob_path,
 )
 
-router = APIRouter(tags=["sandbox-blobs"])
+# Router-level fail-closed constant-time service auth for EVERY /v1/blobs* route.
+router = APIRouter(
+    tags=["sandbox-blobs"],
+    dependencies=[Depends(require_sandbox_service_token)],
+)
 
 
 class BlobCheckRequest(BaseModel):
@@ -71,11 +80,9 @@ async def _owner_quota_state(db: AsyncSession, owner_id: str) -> tuple[int, int]
 @router.post("/v1/blobs:check")
 async def check_blobs(
     payload: BlobCheckRequest,
-    x_strata_owner: str | None = Header(default=None, alias="X-Strata-Owner"),
+    owner_id: str = Depends(require_sandbox_owner),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    if not x_strata_owner:
-        return _error(status.HTTP_400_BAD_REQUEST, "invalid_owner", "Missing X-Strata-Owner header")
     if len(payload.ids) > settings.SANDBOX_BLOB_CHECK_MAX_IDS:
         return _error(
             status.HTTP_400_BAD_REQUEST,
@@ -93,7 +100,7 @@ async def check_blobs(
         (
             await db.execute(
                 select(SandboxBlob.blob_id).where(
-                    SandboxBlob.owner_id == x_strata_owner,
+                    SandboxBlob.owner_id == owner_id,
                     SandboxBlob.blob_id.in_(payload.ids),
                 )
             )
@@ -107,17 +114,15 @@ async def check_blobs(
 
 @router.get("/v1/blobs:usage")
 async def blobs_usage(
-    x_strata_owner: str | None = Header(default=None, alias="X-Strata-Owner"),
+    owner_id: str = Depends(require_sandbox_owner),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    if not x_strata_owner:
-        return _error(status.HTTP_400_BAD_REQUEST, "invalid_owner", "Missing X-Strata-Owner header")
     row = (
         await db.execute(
             select(
                 func.coalesce(func.sum(SandboxBlob.size_bytes), 0),
                 func.count(SandboxBlob.id),
-            ).where(SandboxBlob.owner_id == x_strata_owner)
+            ).where(SandboxBlob.owner_id == owner_id)
         )
     ).one()
     return JSONResponse({"bytes": int(row[0]), "count": int(row[1])})
@@ -128,13 +133,13 @@ async def list_blobs(
     prefix: str = Query(default=""),
     cursor: str = Query(default=""),
     limit: int = Query(default=100, ge=1, le=1000),
-    x_strata_owner: str | None = Header(default=None, alias="X-Strata-Owner"),
+    owner_id: str = Depends(require_sandbox_owner),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    if not x_strata_owner:
-        return _error(status.HTTP_400_BAD_REQUEST, "invalid_owner", "Missing X-Strata-Owner header")
+    validate_hex_cursor_or_prefix(prefix, "prefix")
+    validate_hex_cursor_or_prefix(cursor, "cursor")
 
-    query = select(SandboxBlob.blob_id).where(SandboxBlob.owner_id == x_strata_owner)
+    query = select(SandboxBlob.blob_id).where(SandboxBlob.owner_id == owner_id)
     if prefix:
         query = query.where(SandboxBlob.blob_id.startswith(prefix))
     if cursor:
@@ -152,17 +157,15 @@ async def list_blobs(
 @router.head("/v1/blobs/{blob_id}")
 async def head_blob(
     blob_id: str,
-    x_strata_owner: str | None = Header(default=None, alias="X-Strata-Owner"),
+    owner_id: str = Depends(require_sandbox_owner),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    if not x_strata_owner:
-        return _error(status.HTTP_400_BAD_REQUEST, "invalid_owner", "Missing X-Strata-Owner header")
     if not BLOB_ID_RE.fullmatch(blob_id):
         return _error(status.HTTP_400_BAD_REQUEST, "invalid_blob_id", "Invalid blob ID format")
 
     record = await db.scalar(
         select(SandboxBlob).where(
-            SandboxBlob.owner_id == x_strata_owner, SandboxBlob.blob_id == blob_id
+            SandboxBlob.owner_id == owner_id, SandboxBlob.blob_id == blob_id
         )
     )
     if record is None:
@@ -179,23 +182,21 @@ async def head_blob(
 @router.get("/v1/blobs/{blob_id}")
 async def get_blob(
     blob_id: str,
-    x_strata_owner: str | None = Header(default=None, alias="X-Strata-Owner"),
+    owner_id: str = Depends(require_sandbox_owner),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    if not x_strata_owner:
-        return _error(status.HTTP_400_BAD_REQUEST, "invalid_owner", "Missing X-Strata-Owner header")
     if not BLOB_ID_RE.fullmatch(blob_id):
         return _error(status.HTTP_400_BAD_REQUEST, "invalid_blob_id", "Invalid blob ID format")
 
     record = await db.scalar(
         select(SandboxBlob).where(
-            SandboxBlob.owner_id == x_strata_owner, SandboxBlob.blob_id == blob_id
+            SandboxBlob.owner_id == owner_id, SandboxBlob.blob_id == blob_id
         )
     )
     if record is None:
         return _error(status.HTTP_404_NOT_FOUND, "not_found", "Blob not found")
 
-    target, _ = resolve_blob_path(x_strata_owner, blob_id)
+    target, _ = resolve_blob_path(owner_id, blob_id)
     if not target.is_file():
         return _error(status.HTTP_404_NOT_FOUND, "not_found", "Blob object missing")
 
@@ -214,25 +215,26 @@ async def get_blob(
 async def put_blob(
     blob_id: str,
     request: Request,
-    x_strata_owner: str | None = Header(default=None, alias="X-Strata-Owner"),
+    owner_id: str = Depends(require_sandbox_owner),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    if not x_strata_owner:
-        return _error(status.HTTP_400_BAD_REQUEST, "invalid_owner", "Missing X-Strata-Owner header")
     if not BLOB_ID_RE.fullmatch(blob_id):
         return _error(status.HTTP_400_BAD_REQUEST, "invalid_blob_id", "Invalid blob ID format")
 
     max_bytes = blob_max_bytes()
 
-    # Fast-reject declared oversized Content-Length before streaming any bytes.
     content_length_hdr = request.headers.get("content-length")
     if content_length_hdr is not None:
         try:
             declared = int(content_length_hdr)
         except ValueError:
-            return _error(status.HTTP_400_BAD_REQUEST, "invalid_content_length", "Invalid Content-Length")
+            return _error(
+                status.HTTP_400_BAD_REQUEST, "invalid_content_length", "Invalid Content-Length"
+            )
         if declared < 0:
-            return _error(status.HTTP_400_BAD_REQUEST, "invalid_content_length", "Invalid Content-Length")
+            return _error(
+                status.HTTP_400_BAD_REQUEST, "invalid_content_length", "Invalid Content-Length"
+            )
         if declared > max_bytes:
             return _error(
                 status.HTTP_413_CONTENT_TOO_LARGE,
@@ -240,7 +242,7 @@ async def put_blob(
                 f"Blob exceeds maximum size of {max_bytes} bytes",
             )
 
-    target, rel_path = resolve_blob_path(x_strata_owner, blob_id)
+    target, rel_path = resolve_blob_path(owner_id, blob_id)
     temp_path = create_temp_blob_path(target)
     written = 0
 
@@ -260,7 +262,7 @@ async def put_blob(
 
         existing = await db.scalar(
             select(SandboxBlob).where(
-                SandboxBlob.owner_id == x_strata_owner, SandboxBlob.blob_id == blob_id
+                SandboxBlob.owner_id == owner_id, SandboxBlob.blob_id == blob_id
             )
         )
         if existing is not None:
@@ -277,7 +279,7 @@ async def put_blob(
                 incoming_size_bytes=written,
             )
 
-        used_bytes, quota_bytes = await _owner_quota_state(db, x_strata_owner)
+        used_bytes, quota_bytes = await _owner_quota_state(db, owner_id)
         if used_bytes + written > quota_bytes:
             return _error(
                 status.HTTP_507_INSUFFICIENT_STORAGE,
@@ -289,7 +291,7 @@ async def put_blob(
 
         commit_temp_blob(temp_path, target)
         record = SandboxBlob(
-            owner_id=x_strata_owner,
+            owner_id=owner_id,
             blob_id=blob_id,
             size_bytes=written,
             storage_path=rel_path,
@@ -301,7 +303,7 @@ async def put_blob(
             await db.rollback()
             existing = await db.scalar(
                 select(SandboxBlob).where(
-                    SandboxBlob.owner_id == x_strata_owner, SandboxBlob.blob_id == blob_id
+                    SandboxBlob.owner_id == owner_id, SandboxBlob.blob_id == blob_id
                 )
             )
             if existing is not None and existing.size_bytes == written:
@@ -326,17 +328,15 @@ async def put_blob(
 @router.delete("/v1/blobs/{blob_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_blob(
     blob_id: str,
-    x_strata_owner: str | None = Header(default=None, alias="X-Strata-Owner"),
+    owner_id: str = Depends(require_sandbox_owner),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    if not x_strata_owner:
-        return _error(status.HTTP_400_BAD_REQUEST, "invalid_owner", "Missing X-Strata-Owner header")
     if not BLOB_ID_RE.fullmatch(blob_id):
         return _error(status.HTTP_400_BAD_REQUEST, "invalid_blob_id", "Invalid blob ID format")
 
     record = await db.scalar(
         select(SandboxBlob).where(
-            SandboxBlob.owner_id == x_strata_owner, SandboxBlob.blob_id == blob_id
+            SandboxBlob.owner_id == owner_id, SandboxBlob.blob_id == blob_id
         )
     )
     if record is None:

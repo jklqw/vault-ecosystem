@@ -13,6 +13,7 @@ from starlette.requests import Request
 from app.api.v1 import admin, auth, blobs, files, folders, shares
 from app.core.config import settings
 from app.core.limiter import limiter
+from app.core.sandbox_auth import SandboxContractError
 from app.db.session import AsyncSessionLocal
 from app.services.audit_service import client_ip, log_event
 from app.services.storage_service import SecurityViolationError
@@ -77,6 +78,18 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 
 app.add_middleware(SecurityHeadersMiddleware)
+
+
+@app.exception_handler(SandboxContractError)
+async def sandbox_contract_error_handler(
+    request: Request, exc: SandboxContractError
+) -> JSONResponse:
+    headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"code": exc.code, "message": exc.message},
+        headers=headers,
+    )
 
 
 @app.exception_handler(SecurityViolationError)
