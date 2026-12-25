@@ -43,19 +43,20 @@ import androidx.compose.ui.unit.sp
 import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
 import ir.jklqw.vaultsync.core.model.SyncBoardDocType
 import ir.jklqw.vaultsync.ui.VaultUiState
+import ir.jklqw.vaultsync.ui.navigation.NotesSubTab
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 
 @Composable
 fun NotesScreen(
     state: VaultUiState,
+    selectedSubTab: NotesSubTab,
     onAddMemoir: (title: String, body: String, mood: String) -> Unit,
     onAddSyncBoardDoc: (title: String, type: SyncBoardDocType, content: String) -> Unit,
     onPickExternalFile: () -> Unit,
     onAddBookmark: (title: String, url: String, tags: String) -> Unit,
-    onExportCalendarIcs: () -> Unit
+    onExportCalendarIcs: () -> Unit,
+    topBarTrailing: @Composable (() -> Unit)? = null
 ) {
-    // 0 = MEMOIR, 1 = SyncBoard, 2 = Calendar, 3 = Gallery, 4 = Bookmarks
-    var subTab by remember { mutableIntStateOf(0) }
 
     var memoirTitle by remember { mutableStateOf("") }
     var memoirBody by remember { mutableStateOf("") }
@@ -77,38 +78,21 @@ fun NotesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("Notes", fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = OneUiColors.TextPrimary)
-            }
-        }
-
-        item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("MEMOIR", "SyncBoard", "تقویم", "گالری", "بوکمارک").forEachIndexed { idx, label ->
-                    val active = subTab == idx
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (active) OneUiColors.IslandActivePill else OneUiColors.CardSurface)
-                            .clickable { subTab = idx }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(label, fontSize = 11.sp, color = OneUiColors.TextPrimary, maxLines = 1)
-                    }
+                Column {
+                    Text("Notes", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = OneUiColors.TextPrimary)
+                    Text(selectedSubTab.label, fontSize = 12.sp, color = OneUiColors.TextSecondary)
                 }
+                topBarTrailing?.invoke()
             }
         }
 
-        when (subTab) {
-            0 -> {
+        when (selectedSubTab) {
+            NotesSubTab.MEMOIR -> {
                 item {
                     Surface(shape = RoundedCornerShape(24.dp), color = OneUiColors.CardSurface, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -153,7 +137,7 @@ fun NotesScreen(
                 }
             }
 
-            1 -> {
+            NotesSubTab.BOARD -> {
                 item {
                     Surface(shape = RoundedCornerShape(24.dp), color = OneUiColors.CardSurface, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -205,7 +189,7 @@ fun NotesScreen(
                 }
             }
 
-            2 -> {
+            NotesSubTab.CALENDAR -> {
                 item {
                     Surface(shape = RoundedCornerShape(24.dp), color = OneUiColors.CardSurface, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -240,96 +224,7 @@ fun NotesScreen(
                 }
             }
 
-            3 -> {
-                item {
-                    Surface(shape = RoundedCornerShape(24.dp), color = OneUiColors.CardSurface, modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Text("گالری رمزنگاری‌شده (${state.galleryAssets.size})", color = OneUiColors.TextPrimary, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "همگام‌سازی خودکار فعال • کیفیت: ${state.serverConfig.galleryQuality.titleFa} • حذف EXIF: ${if (state.serverConfig.stripGalleryExif) "بله" else "خیر"}",
-                                    color = OneUiColors.TextSecondary,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                    }
-                }
-                if (state.galleryAssets.isEmpty()) {
-                    item {
-                        EmptyOneUiCard(
-                            title = "رسانه‌ای در گالری رمزنگاری‌شده نیست",
-                            subtitle = "پس از اعطای دسترسی گالری، عکس‌ها و ویدیوها به صورت خودکار با کیفیت انتخابی و SHA-256 / AES-256-GCM رمزنگاری و سینک می‌شوند."
-                        )
-                    }
-                } else {
-                    item {
-                        Surface(shape = RoundedCornerShape(24.dp), color = OneUiColors.CardSurface, modifier = Modifier.fillMaxWidth()) {
-                            Column {
-                                state.galleryAssets.forEachIndexed { idx, asset ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        val bmp = remember(asset.thumbnailBase64) {
-                                            asset.thumbnailBase64?.let { b64 ->
-                                                runCatching {
-                                                    val bytes = ZeroKnowledgeCrypto.fromBase64(b64)
-                                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                                                }.getOrNull()
-                                            }
-                                        }
-                                        if (bmp != null) {
-                                            Image(
-                                                bitmap = bmp,
-                                                contentDescription = asset.displayName,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(52.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(OneUiColors.CardElevated),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text("MEDIA", fontSize = 10.sp, color = OneUiColors.TextSecondary)
-                                            }
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(asset.displayName, color = OneUiColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                            val kb = (asset.uploadedSizeBytes / 1024L).coerceAtLeast(1L)
-                                            val chunkTag = if (asset.chunkCount > 0) " • ${asset.chunkCount} تیکه" else ""
-                                            val exifTag = if (asset.exifStripped) " • بدون EXIF" else ""
-                                            Text(
-                                                "${asset.qualityPreset.name} • ${kb}KB$chunkTag$exifTag",
-                                                color = OneUiColors.SimBlue,
-                                                fontSize = 11.5.sp
-                                            )
-                                            Text(
-                                                "SHA256: ${asset.contentSha256.take(16)}…",
-                                                color = OneUiColors.TextSecondary,
-                                                fontSize = 10.5.sp
-                                            )
-                                        }
-                                    }
-                                    if (idx < state.galleryAssets.lastIndex) {
-                                        HorizontalDivider(color = OneUiColors.Hairline, modifier = Modifier.padding(horizontal = 16.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            4 -> {
+            NotesSubTab.LINKS -> {
                 item {
                     Surface(shape = RoundedCornerShape(24.dp), color = OneUiColors.CardSurface, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

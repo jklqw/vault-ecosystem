@@ -9,7 +9,13 @@ import android.os.Bundle
 import android.provider.Telephony
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -39,7 +45,8 @@ import ir.jklqw.vaultsync.core.model.SyncModule
 import ir.jklqw.vaultsync.firewall.VaultFirewallVpnService
 import ir.jklqw.vaultsync.ui.VaultViewModel
 import ir.jklqw.vaultsync.ui.components.FloatingIslandBar
-import ir.jklqw.vaultsync.ui.components.IslandTab
+import ir.jklqw.vaultsync.ui.navigation.PrimarySection
+import ir.jklqw.vaultsync.ui.screens.OverviewScreen
 import ir.jklqw.vaultsync.ui.screens.DriveScreen
 import ir.jklqw.vaultsync.ui.screens.InitialSetupScreen
 import ir.jklqw.vaultsync.ui.screens.MessengerScreen
@@ -140,8 +147,12 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 } else {
-                    var selectedTab by remember { mutableStateOf(IslandTab.PHONE) }
                     var hideBottomIsland by remember { mutableStateOf(false) }
+
+                    BackHandler(enabled = !state.navState.isOverview) {
+                        hideBottomIsland = false
+                        viewModel.handleSystemBack()
+                    }
 
                     // Auto-dismiss transient status banners so they never stick over titles
                     LaunchedEffect(state.statusMessage) {
@@ -157,51 +168,70 @@ class MainActivity : ComponentActivity() {
                             .background(OneUiColors.OledBlack)
                             .statusBarsPadding()
                     ) {
-                        when (selectedTab) {
-                            IslandTab.PHONE -> PhoneScreen(
-                                state = state,
-                                onPlaceCall = viewModel::placeCall,
-                                onRequestDialerRole = { requestSystemRole(RoleManager.ROLE_DIALER) },
-                                onExportVCard = { launchExport("vcf", "vaultsync-contacts.vcf") }
-                            )
-                            IslandTab.MESSENGER -> MessengerScreen(
-                                state = state,
-                                onSelectThread = viewModel::selectThread,
-                                onOpenSmsConversation = viewModel::openSmsConversation,
-                                onStartModelConversation = { modelId ->
-                                    viewModel.startModelConversation(modelId = modelId, title = modelId)
-                                },
-                                onSendAiMessage = viewModel::sendAiMessage,
-                                onDeleteAiThread = viewModel::deleteAiThread,
-                                onSendSms = viewModel::sendSms,
-                                onCreateAttachmentFromUri = viewModel::createAttachmentFromUri,
-                                onCreateBitmapAttachment = viewModel::createBitmapAttachment,
-                                onPlaceCall = viewModel::placeCall,
-                                onRequestSmsRole = { requestSystemRole(RoleManager.ROLE_SMS) },
-                                onReportError = viewModel::reportError,
-                                onComposingStateChange = { hideBottomIsland = it }
-                            )
-                            IslandTab.NOTES -> NotesScreen(
-                                state = state,
-                                onAddMemoir = viewModel::addMemoir,
-                                onAddSyncBoardDoc = viewModel::addSyncBoardDoc,
-                                onPickExternalFile = { documentPickerLauncher.launch(arrayOf("*/*")) },
-                                onAddBookmark = viewModel::addBookmark,
-                                onExportCalendarIcs = { launchExport("ics", "vaultsync-calendar.ics") }
-                            )
-                            IslandTab.DRIVE -> DriveScreen(
-                                state = state,
-                                firewallRunning = firewallRunning,
-                                onSelectGalleryQuality = viewModel::setGalleryQuality,
-                                onToggleAppBypass = viewModel::toggleFirewallAppBypass,
-                                onExportBootstrap = { launchExport("bootstrap", "vaultsync-backup.zkcal.json") },
-                                onRequestPermissions = ::requestAllSyncPermissions,
-                                onOpenInitialSetup = viewModel::openInitialSetup,
-                                onSaveConfig = viewModel::saveServerConfig,
-                                onStartFirewall = ::startVpnFirewall,
-                                onStopFirewall = { VaultFirewallVpnService.stop(this@MainActivity) },
-                                onLock = viewModel::lockVault
-                            )
+                        AnimatedContent(
+                            targetState = state.navState.activeSection,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                            label = "primarySectionTransition"
+                        ) { section ->
+                            when (section) {
+                                null -> OverviewScreen(
+                                    state = state,
+                                    firewallRunning = firewallRunning,
+                                    onOpenSection = { target ->
+                                        hideBottomIsland = false
+                                        viewModel.openSection(target)
+                                    }
+                                )
+                                PrimarySection.PHONE -> PhoneScreen(
+                                    state = state,
+                                    selectedSubTab = state.navState.phoneTab,
+                                    onPlaceCall = viewModel::placeCall,
+                                    onRequestDialerRole = { requestSystemRole(RoleManager.ROLE_DIALER) },
+                                    onExportVCard = { launchExport("vcf", "vaultsync-contacts.vcf") }
+                                )
+                                PrimarySection.MESSAGES -> MessengerScreen(
+                                    state = state,
+                                    selectedSubTab = state.navState.messagesTab,
+                                    onSelectThread = viewModel::selectThread,
+                                    onOpenSmsConversation = viewModel::openSmsConversation,
+                                    onStartModelConversation = { modelId ->
+                                        viewModel.startModelConversation(modelId = modelId, title = modelId)
+                                    },
+                                    onSendAiMessage = viewModel::sendAiMessage,
+                                    onDeleteAiThread = viewModel::deleteAiThread,
+                                    onSendSms = viewModel::sendSms,
+                                    onCreateAttachmentFromUri = viewModel::createAttachmentFromUri,
+                                    onCreateBitmapAttachment = viewModel::createBitmapAttachment,
+                                    onPlaceCall = viewModel::placeCall,
+                                    onRequestSmsRole = { requestSystemRole(RoleManager.ROLE_SMS) },
+                                    onReportError = viewModel::reportError,
+                                    onComposingStateChange = { hideBottomIsland = it }
+                                )
+                                PrimarySection.NOTES -> NotesScreen(
+                                    state = state,
+                                    selectedSubTab = state.navState.notesTab,
+                                    onAddMemoir = viewModel::addMemoir,
+                                    onAddSyncBoardDoc = viewModel::addSyncBoardDoc,
+                                    onPickExternalFile = { documentPickerLauncher.launch(arrayOf("*/*")) },
+                                    onAddBookmark = viewModel::addBookmark,
+                                    onExportCalendarIcs = { launchExport("ics", "vaultsync-calendar.ics") }
+                                )
+                                PrimarySection.DRIVE -> DriveScreen(
+                                    state = state,
+                                    selectedSubTab = state.navState.driveTab,
+                                    firewallRunning = firewallRunning,
+                                    onSelectGalleryQuality = viewModel::setGalleryQuality,
+                                    onToggleAppBypass = viewModel::toggleFirewallAppBypass,
+                                    onExportBootstrap = { launchExport("bootstrap", "vaultsync-backup.zkcal.json") },
+                                    onRequestPermissions = ::requestAllSyncPermissions,
+                                    onOpenInitialSetup = viewModel::openInitialSetup,
+                                    onSaveConfig = viewModel::saveServerConfig,
+                                    onStartFirewall = ::startVpnFirewall,
+                                    onStopFirewall = { VaultFirewallVpnService.stop(this@MainActivity) },
+                                    onLock = viewModel::lockVault,
+                                    onPickExternalFile = { documentPickerLauncher.launch(arrayOf("*/*")) }
+                                )
+                            }
                         }
 
                         val banner = state.errorMessage ?: state.statusMessage
@@ -219,7 +249,7 @@ class MainActivity : ComponentActivity() {
                                     .padding(
                                         start = 16.dp,
                                         end = 16.dp,
-                                        bottom = if (hideBottomIsland) 76.dp else 72.dp
+                                        bottom = if (hideBottomIsland) 76.dp else 78.dp
                                     )
                                     .clickable { viewModel.clearBanner() }
                             ) {
@@ -243,19 +273,23 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        if (!hideBottomIsland) {
-                            FloatingIslandBar(
-                                selectedTab = selectedTab,
-                                onSelect = { tab ->
-                                    if (tab != IslandTab.MESSENGER) {
-                                        viewModel.selectThread(null)
-                                        hideBottomIsland = false
-                                    }
-                                    selectedTab = tab
-                                },
-                                modifier = Modifier.align(Alignment.BottomCenter)
-                            )
-                        }
+                        FloatingIslandBar(
+                            navState = state.navState,
+                            hidden = hideBottomIsland,
+                            onSelectPrimary = { target ->
+                                hideBottomIsland = false
+                                viewModel.openSection(target)
+                            },
+                            onReturnToOverview = {
+                                hideBottomIsland = false
+                                viewModel.returnToOverview()
+                            },
+                            onSelectPhoneTab = viewModel::selectPhoneSubTab,
+                            onSelectMessagesTab = viewModel::selectMessagesSubTab,
+                            onSelectNotesTab = viewModel::selectNotesSubTab,
+                            onSelectDriveTab = viewModel::selectDriveSubTab,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
                     }
                 }
             }

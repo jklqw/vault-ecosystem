@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -88,6 +89,7 @@ import ir.jklqw.vaultsync.modules.ai.ModelDirectory
 import ir.jklqw.vaultsync.modules.media.VoiceAudioPlayer
 import ir.jklqw.vaultsync.modules.media.VoiceRecorderHelper
 import ir.jklqw.vaultsync.ui.VaultUiState
+import ir.jklqw.vaultsync.ui.navigation.MessagesSubTab
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 import kotlinx.coroutines.delay
 import java.io.File
@@ -138,6 +140,7 @@ private fun formatClock(seconds: Int): String {
 @Composable
 fun MessengerScreen(
     state: VaultUiState,
+    selectedSubTab: MessagesSubTab,
     onSelectThread: (String?) -> Unit,
     onOpenSmsConversation: (address: String) -> Unit,
     onStartModelConversation: (modelId: String) -> Unit,
@@ -149,7 +152,8 @@ fun MessengerScreen(
     onPlaceCall: (String) -> Unit,
     onRequestSmsRole: () -> Unit,
     onReportError: (String) -> Unit,
-    onComposingStateChange: (Boolean) -> Unit = {}
+    onComposingStateChange: (Boolean) -> Unit = {},
+    topBarTrailing: @Composable (() -> Unit)? = null
 ) {
     var showNewChat by remember { mutableStateOf(false) }
 
@@ -176,6 +180,15 @@ fun MessengerScreen(
 
     LaunchedEffect(activeThread != null, showNewChat) {
         onComposingStateChange(activeThread != null || showNewChat)
+    }
+
+    BackHandler(enabled = activeThread != null || showNewChat) {
+        if (activeThread != null) {
+            VoiceAudioPlayer.stop()
+            onSelectThread(null)
+        } else if (showNewChat) {
+            showNewChat = false
+        }
     }
 
     if (activeThread != null) {
@@ -218,9 +231,14 @@ fun MessengerScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
 
-    val matchingThreads = remember(state.messengerThreads, searchQuery) {
-        if (searchQuery.isBlank()) state.messengerThreads
-        else state.messengerThreads.filter {
+    val matchingThreads = remember(state.messengerThreads, searchQuery, selectedSubTab) {
+        val byTab = when (selectedSubTab) {
+            MessagesSubTab.ALL -> state.messengerThreads
+            MessagesSubTab.SMS -> state.messengerThreads.filterIsInstance<MessengerThreadItem.SmsThread>()
+            MessagesSubTab.AI_CHAT -> state.messengerThreads.filterIsInstance<MessengerThreadItem.AiThread>()
+        }
+        if (searchQuery.isBlank()) byTab
+        else byTab.filter {
             it.title.contains(searchQuery, ignoreCase = true) ||
                 it.preview.contains(searchQuery, ignoreCase = true)
         }
@@ -314,6 +332,7 @@ fun MessengerScreen(
                             }
                         }
                     }
+                    topBarTrailing?.invoke()
                 }
                 Spacer(Modifier.height(10.dp))
             }

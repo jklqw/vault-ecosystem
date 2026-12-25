@@ -1,5 +1,14 @@
 package ir.jklqw.vaultsync.ui.screens
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
+import ir.jklqw.vaultsync.ui.navigation.DriveSubTab
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +57,7 @@ import ir.jklqw.vaultsync.ui.theme.OneUiColors
 @Composable
 fun DriveScreen(
     state: VaultUiState,
+    selectedSubTab: DriveSubTab,
     firewallRunning: Boolean,
     onSelectGalleryQuality: (GalleryQualityPreset) -> Unit,
     onToggleAppBypass: (String) -> Unit,
@@ -57,7 +67,10 @@ fun DriveScreen(
     onSaveConfig: (AllowedServerConfig) -> Unit,
     onStartFirewall: (allAppsMode: Boolean) -> Unit,
     onStopFirewall: () -> Unit,
-    onLock: () -> Unit
+    onLock: () -> Unit,
+    onPickExternalFile: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    topBarTrailing: @Composable (() -> Unit)? = null
 ) {
     val cfg = state.serverConfig
     var useMockDrive by remember(cfg) { mutableStateOf(cfg.useLocalMockDrive) }
@@ -90,11 +103,16 @@ fun DriveScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Drive", fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = OneUiColors.TextPrimary)
+                Column {
+                    Text("Drive", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = OneUiColors.TextPrimary)
+                    Text(selectedSubTab.label, fontSize = 12.sp, color = OneUiColors.TextSecondary)
+                }
+                topBarTrailing?.invoke()
             }
         }
 

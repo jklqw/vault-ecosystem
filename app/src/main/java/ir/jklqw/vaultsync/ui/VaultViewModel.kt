@@ -34,6 +34,12 @@ import ir.jklqw.vaultsync.core.model.SyncBoardDocument
 import ir.jklqw.vaultsync.core.model.SyncModule
 import ir.jklqw.vaultsync.core.model.SyncReport
 import ir.jklqw.vaultsync.core.network.AllowedServerConfig
+import ir.jklqw.vaultsync.ui.navigation.DriveSubTab
+import ir.jklqw.vaultsync.ui.navigation.MessagesSubTab
+import ir.jklqw.vaultsync.ui.navigation.NotesSubTab
+import ir.jklqw.vaultsync.ui.navigation.PhoneSubTab
+import ir.jklqw.vaultsync.ui.navigation.PrimarySection
+import ir.jklqw.vaultsync.ui.navigation.VaultNavState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,7 +77,8 @@ data class VaultUiState(
     val bookmarks: List<BookmarkItem> = emptyList(),
     val callList: List<CallVaultEntry> = emptyList(),
     val installedApps: List<InstalledAppRule> = emptyList(),
-    val pendingSharedBookmarkUrl: String? = null
+    val pendingSharedBookmarkUrl: String? = null,
+    val navState: VaultNavState = VaultNavState()
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -242,6 +249,53 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAppBackgrounded() {
         manager.touchActivity()
+    }
+
+
+    // --- 3-Level Morphing Island Navigation ---
+
+    fun openSection(section: PrimarySection) {
+        if (section != PrimarySection.MESSAGES) {
+            _state.value = _state.value.copy(
+                activeThreadKey = null,
+                navState = _state.value.navState.openSection(section)
+            )
+        } else {
+            _state.value = _state.value.copy(
+                navState = _state.value.navState.openSection(section)
+            )
+        }
+    }
+
+    fun returnToOverview() {
+        _state.value = _state.value.copy(
+            activeThreadKey = null,
+            navState = _state.value.navState.returnToOverview()
+        )
+    }
+
+    fun selectPhoneSubTab(tab: PhoneSubTab) {
+        _state.value = _state.value.copy(navState = _state.value.navState.selectPhoneTab(tab))
+    }
+
+    fun selectMessagesSubTab(tab: MessagesSubTab) {
+        _state.value = _state.value.copy(navState = _state.value.navState.selectMessagesTab(tab))
+    }
+
+    fun selectNotesSubTab(tab: NotesSubTab) {
+        _state.value = _state.value.copy(navState = _state.value.navState.selectNotesTab(tab))
+    }
+
+    fun selectDriveSubTab(tab: DriveSubTab) {
+        _state.value = _state.value.copy(navState = _state.value.navState.selectDriveTab(tab))
+    }
+
+    fun handleSystemBack(): Boolean {
+        val (nextNav, consumed) = _state.value.navState.handleBack()
+        if (consumed) {
+            _state.value = _state.value.copy(activeThreadKey = null, navState = nextNav)
+        }
+        return consumed
     }
 
     fun selectThread(threadKey: String?) {

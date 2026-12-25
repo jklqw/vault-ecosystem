@@ -59,6 +59,7 @@ import ir.jklqw.vaultsync.core.model.CallVaultEntry
 import ir.jklqw.vaultsync.modules.calls.T9Matcher
 import ir.jklqw.vaultsync.modules.calls.VaultInCallService
 import ir.jklqw.vaultsync.ui.VaultUiState
+import ir.jklqw.vaultsync.ui.navigation.PhoneSubTab
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 import java.time.Instant
 import java.time.LocalDate
@@ -89,12 +90,12 @@ private fun phoneAvatarColor(name: String): Color =
 @Composable
 fun PhoneScreen(
     state: VaultUiState,
+    selectedSubTab: PhoneSubTab,
     onPlaceCall: (String) -> Unit,
     onRequestDialerRole: () -> Unit,
-    onExportVCard: () -> Unit
+    onExportVCard: () -> Unit,
+    topBarTrailing: @Composable (() -> Unit)? = null
 ) {
-    // 0 = Recents, 1 = Contacts, 2 = Keypad
-    var subTab by remember { mutableIntStateOf(0) }
     var showRoleBanner by remember { mutableStateOf(true) }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -109,76 +110,48 @@ fun PhoneScreen(
             .fillMaxSize()
             .background(OneUiColors.OledBlack)
     ) {
-        // Spacious Samsung One UI Title
-        Box(
+        // Clean top header (sub-tabs now live in the Bottom Morphing Island)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 18.dp, bottom = 10.dp),
-            contentAlignment = Alignment.Center
+                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Phone",
-                fontSize = 26.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = OneUiColors.TextPrimary
-            )
-        }
-
-        // Top Floating Island Menu (Recents | Contacts | Keypad centered, Search button on right)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-        ) {
+            Column {
+                Text(
+                    text = "Phone",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = OneUiColors.TextPrimary
+                )
+                Text(
+                    text = selectedSubTab.label,
+                    fontSize = 12.sp,
+                    color = OneUiColors.TextSecondary
+                )
+            }
             Row(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .shadow(elevation = 10.dp, shape = RoundedCornerShape(26.dp))
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(OneUiColors.IslandSurface.copy(alpha = 0.96f))
-                    .border(1.dp, OneUiColors.IslandBorder, RoundedCornerShape(26.dp))
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("Recents", "Contacts", "Keypad").forEachIndexed { idx, label ->
-                    val active = subTab == idx
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(if (active) OneUiColors.IslandActivePill else Color.Transparent)
-                            .clickable { subTab = idx }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 12.5.sp,
-                            color = if (active) OneUiColors.TextPrimary else OneUiColors.TextSecondary,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (searchOpen) OneUiColors.IslandActivePill else OneUiColors.IslandSurface)
+                        .border(1.dp, OneUiColors.IslandBorder, CircleShape)
+                        .clickable {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) query = ""
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    PhoneSearchIcon(
+                        color = if (searchOpen) OneUiColors.TextPrimary else OneUiColors.TextSecondary
+                    )
                 }
-            }
-
-            // Circular Search button on the right
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(if (searchOpen) OneUiColors.IslandActivePill else OneUiColors.IslandSurface)
-                    .border(1.dp, OneUiColors.IslandBorder, CircleShape)
-                    .clickable {
-                        searchOpen = !searchOpen
-                        if (!searchOpen) query = ""
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                PhoneSearchIcon(
-                    color = if (searchOpen) OneUiColors.TextPrimary else OneUiColors.TextSecondary
-                )
+                topBarTrailing?.invoke()
             }
         }
 
@@ -271,7 +244,7 @@ fun PhoneScreen(
             }
 
             // Default dialer prompt — hidden automatically once ROLE_DIALER is granted
-            if (showRoleBanner && subTab == 0 && !state.setupReadiness.isDefaultDialer) {
+            if (showRoleBanner && selectedSubTab == PhoneSubTab.RECENTS && !state.setupReadiness.isDefaultDialer) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
@@ -303,9 +276,9 @@ fun PhoneScreen(
                 }
             }
 
-            when (subTab) {
+            when (selectedSubTab) {
                 // RECENTS
-                0 -> {
+                PhoneSubTab.RECENTS -> {
                     val filtered = state.callList.filter {
                         query.isBlank() ||
                             it.number.contains(query, ignoreCase = true) ||
@@ -374,7 +347,7 @@ fun PhoneScreen(
                 }
 
                 // CONTACTS
-                1 -> {
+                PhoneSubTab.CONTACTS -> {
                     val filteredContacts = state.contacts.filter {
                         query.isBlank() ||
                             it.displayName.contains(query, ignoreCase = true) ||
@@ -464,7 +437,7 @@ fun PhoneScreen(
                 }
 
                 // SAMSUNG ONE UI KEYPAD
-                2 -> {
+                PhoneSubTab.KEYPAD -> {
                     item {
                         Column(
                             modifier = Modifier
