@@ -308,6 +308,7 @@ class MainActivity : ComponentActivity() {
                                     onPickExternalFile = { documentPickerLauncher.launch(arrayOf("*/*")) },
                                     onAddBookmark = viewModel::addBookmark,
                                     onExportCalendarIcs = { launchExport("ics", "vaultsync-calendar.ics") },
+                                    onNotify = viewModel::showStatus,
                                     topBarTrailing = avatarAction
                                 )
                                 PrimarySection.DRIVE -> DriveScreen(
