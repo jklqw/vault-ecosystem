@@ -18,6 +18,7 @@ class VaultNotificationListenerService : NotificationListenerService() {
         super.onListenerConnected()
         _connected.value = true
         refreshActiveBadges()
+        LiveMediaController.refreshFromSessions(this)
     }
 
     override fun onListenerDisconnected() {
@@ -28,10 +29,12 @@ class VaultNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         refreshActiveBadges()
+        LiveMediaController.refreshFromSessions(this)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         refreshActiveBadges()
+        LiveMediaController.refreshFromSessions(this)
     }
 
     private fun refreshActiveBadges() {

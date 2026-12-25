@@ -1,13 +1,18 @@
 package ir.jklqw.vaultsync.ui.theme
 
+import android.os.Build
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 
 enum class VaultThemeMode(val label: String) {
     AMOLED("AMOLED"),
@@ -21,6 +26,24 @@ enum class VaultThemeMode(val label: String) {
     }
 }
 
+enum class VaultAccentPreset(
+    val label: String,
+    val primaryHex: Long,
+    val secondaryHex: Long
+) {
+    DYNAMIC_WALLPAPER("Dynamic", 0xFF6366F1L, 0xFFA855F7L),
+    INDIGO_NEBULA("Indigo", 0xFF6366F1L, 0xFFA855F7L),
+    EMERALD_VAULT("Emerald", 0xFF10B981L, 0xFF34D399L),
+    AMBER_CYBER("Amber", 0xFFF59E0BL, 0xFFFB7185L),
+    CRIMSON_PULSE("Crimson", 0xFFEF4444L, 0xFFF97316L),
+    ARCTIC_CYAN("Arctic", 0xFF06B6D4L, 0xFF3B82F6L);
+
+    companion object {
+        fun fromStored(raw: String?): VaultAccentPreset =
+            runCatching { valueOf(raw ?: "INDIGO_NEBULA") }.getOrDefault(INDIGO_NEBULA)
+    }
+}
+
 @Immutable
 data class VaultPalette(
     val background: Color,
@@ -31,7 +54,9 @@ data class VaultPalette(
     val islandBorder: Color,
     val hairline: Color,
     val textPrimary: Color,
-    val textSecondary: Color
+    val textSecondary: Color,
+    val accentPrimary: Color = Color(0xFF6366F1),
+    val accentSecondary: Color = Color(0xFFA855F7)
 )
 
 private val AmoledPalette = VaultPalette(
@@ -85,7 +110,7 @@ private val WallpaperGlassPalette = VaultPalette(
 val LocalVaultPalette = staticCompositionLocalOf { AmoledPalette }
 
 /**
- * Dynamic One UI color tokens reflecting `VaultThemeMode` (`AMOLED`, `DARK`, `LIGHT`, `WALLPAPER`).
+ * Dynamic One UI 7 + Material You color tokens reflecting active `VaultThemeMode` & `VaultAccentPreset`.
  */
 object OneUiColors {
     @Volatile
@@ -104,6 +129,16 @@ object OneUiColors {
     val Hairline: Color get() = current.hairline
     val TextPrimary: Color get() = current.textPrimary
     val TextSecondary: Color get() = current.textSecondary
+    val AccentPrimary: Color get() = current.accentPrimary
+    val AccentSecondary: Color get() = current.accentSecondary
+
+    fun glassBorderBrush(): Brush = Brush.linearGradient(
+        colors = listOf(
+            current.accentPrimary.copy(alpha = 0.55f),
+            current.islandBorder,
+            current.accentSecondary.copy(alpha = 0.40f)
+        )
+    )
 
     val CallOutgoingGreen = Color(0xFF34C759)
     val CallMissedRed = Color(0xFFFF453A)
@@ -118,11 +153,22 @@ object OneUiColors {
 @Composable
 fun VaultSyncTheme(
     themeMode: VaultThemeMode = VaultThemeMode.AMOLED,
+    accentPreset: VaultAccentPreset = VaultAccentPreset.INDIGO_NEBULA,
     wallpaperScrimAlpha: Float = 0.42f,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
+    val isLight = themeMode == VaultThemeMode.LIGHT
     val scrim = wallpaperScrimAlpha.coerceIn(0.15f, 0.88f)
-    val palette = when (themeMode) {
+
+    val dynamicScheme = if (accentPreset == VaultAccentPreset.DYNAMIC_WALLPAPER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (isLight) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
+    } else null
+
+    val resolvedPrimary = dynamicScheme?.primary ?: Color(accentPreset.primaryHex)
+    val resolvedSecondary = dynamicScheme?.tertiary ?: Color(accentPreset.secondaryHex)
+
+    val basePalette = when (themeMode) {
         VaultThemeMode.AMOLED -> AmoledPalette
         VaultThemeMode.DARK -> DarkSlatePalette
         VaultThemeMode.LIGHT -> LightPalette
@@ -132,13 +178,17 @@ fun VaultSyncTheme(
             cardElevated = Color(0xFF1F222C).copy(alpha = (scrim + 0.42f).coerceIn(0.62f, 0.96f))
         )
     }
+    val palette = basePalette.copy(
+        accentPrimary = resolvedPrimary,
+        accentSecondary = resolvedSecondary
+    )
     OneUiColors.apply(palette)
 
-    val colorScheme = if (themeMode == VaultThemeMode.LIGHT) {
+    val colorScheme = if (isLight) {
         lightColorScheme(
-            primary = Color(0xFF4F46E5),
+            primary = resolvedPrimary,
             onPrimary = Color.White,
-            secondary = OneUiColors.AiAccent,
+            secondary = resolvedSecondary,
             tertiary = OneUiColors.CallOutgoingGreen,
             background = palette.background,
             surface = palette.cardSurface,
@@ -150,9 +200,9 @@ fun VaultSyncTheme(
         )
     } else {
         darkColorScheme(
-            primary = Color(0xFF6366F1),
+            primary = resolvedPrimary,
             onPrimary = Color.White,
-            secondary = OneUiColors.AiAccent,
+            secondary = resolvedSecondary,
             tertiary = OneUiColors.CallOutgoingGreen,
             background = palette.background,
             surface = palette.cardSurface,

@@ -31,7 +31,10 @@ data class AllowedServerConfig(
     val iconShape: String = "SQUIRCLE",
     val wallpaperScrimAlpha: Float = 0.42f,
     val dockMode: String = "VAULT_ISLAND",
-    val dockAppPackages: List<String> = emptyList()
+    val dockAppPackages: List<String> = emptyList(),
+    val accentPreset: String = "INDIGO_NEBULA",
+    val nowBarEnabled: Boolean = true,
+    val edgePanelEnabled: Boolean = true
 )
 
 class ServerConfigStore(context: Context) {
@@ -82,7 +85,10 @@ class ServerConfigStore(context: Context) {
             wallpaperScrimAlpha = prefs.getFloat("launcher_wallpaper_scrim", 0.42f).coerceIn(0.15f, 0.88f),
             dockMode = prefs.getString("launcher_dock_mode", "VAULT_ISLAND") ?: "VAULT_ISLAND",
             dockAppPackages = prefs.getString("launcher_dock_pkgs", "")
-                .orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                .orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() },
+            accentPreset = prefs.getString("launcher_accent_preset", "INDIGO_NEBULA") ?: "INDIGO_NEBULA",
+            nowBarEnabled = prefs.getBoolean("launcher_now_bar", true),
+            edgePanelEnabled = prefs.getBoolean("launcher_edge_panel", true)
         )
     }
 
@@ -116,6 +122,9 @@ class ServerConfigStore(context: Context) {
             .putFloat("launcher_wallpaper_scrim", config.wallpaperScrimAlpha.coerceIn(0.15f, 0.88f))
             .putString("launcher_dock_mode", config.dockMode)
             .putString("launcher_dock_pkgs", config.dockAppPackages.joinToString(","))
+            .putString("launcher_accent_preset", config.accentPreset)
+            .putBoolean("launcher_now_bar", config.nowBarEnabled)
+            .putBoolean("launcher_edge_panel", config.edgePanelEnabled)
             .apply()
     }
 }
