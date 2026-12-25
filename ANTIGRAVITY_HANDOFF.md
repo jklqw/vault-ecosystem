@@ -107,3 +107,8 @@ We already implemented pure-Kotlin versions of T9 matching, vCard `.vcf`, iCalen
 - **Phase 7 (Workspace Hub):** Upgraded `NotesScreen.kt` + `WorkspaceModels.kt` with interactive 7-column Calendar Month Grid + Day Agenda + `.ics` export, SyncBoard inline Markdown Preview, Memoir mood chips, and tag-filtered Bookmarks with one-tap URL copy.
 - **Phase 8 (Theme Modes & Final Audit):** Upgraded `Theme.kt` with `VaultThemeMode` (`AMOLED`, `DARK`, `LIGHT`) persisted via `AllowedServerConfig.themeMode` and selectable in `SettingsScreen.kt`. Added unit tests for all 8 phases in `CoreCodecsTest.kt`.
 - **Ready for local Gradle build:** Run `./gradlew assembleDebug testDebugUnitTest` on your machine.
+
+### UI Overhaul Sync Note (Phases 9–10 Completed)
+- **Phase 9 (Hardware Telemetry & Sensors):** Added `core/sensors/SystemTelemetryCollector.kt` (CPU per-core cpufreq + sparkline, GPU renderer/sysfs + Choreographer FPS/frame-time, Battery/Thermal, live TrafficStats Network Speed) and `core/sensors/DeviceSensorHub.kt` (Compass with wrap-safe low-pass azimuth, Gyroscope + interactive Bubble Level, Accelerometer/Light/Barometer/Proximity).
+- **Phase 10 (Touch Drag & Resize Bento Grid):** Replaced button-based reordering with `ui/screens/overview/DraggableBentoGrid.kt` — long-press any widget or drag top grip in Edit mode to reorder by hand, and drag the bottom-right corner handle with live ghost outline snapping between `1×1`, `2×1`, `1×2`, and `2×2`.
+- **Next Pending UI Phases:** Phase 11 (Full Samsung One UI Phone App) & Phase 12 (Remove Separate AI Part from Messages).

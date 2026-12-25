@@ -261,9 +261,8 @@ class MainActivity : ComponentActivity() {
                                     onQuickAiPrompt = viewModel::launchQuickAiPromptFromOverview,
                                     onAddGadget = viewModel::addDashboardGadget,
                                     onRemoveGadget = viewModel::removeDashboardGadget,
-                                    onCycleGadgetSize = viewModel::cycleDashboardGadgetSize,
-                                    onMoveGadgetUp = viewModel::moveDashboardGadgetUp,
-                                    onMoveGadgetDown = viewModel::moveDashboardGadgetDown,
+                                    onResizeGadget = viewModel::setDashboardGadgetSize,
+                                    onReorderGadget = viewModel::reorderDashboardGadget,
                                     onTogglePrivacyBlur = viewModel::toggleDashboardPrivacyBlur,
                                     onResetDashboard = viewModel::resetDashboardLayout
                                 )

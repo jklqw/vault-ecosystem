@@ -22,7 +22,11 @@ import java.time.LocalDate
 import java.time.YearMonth
 import ir.jklqw.vaultsync.ui.navigation.MessagesSubTab
 import ir.jklqw.vaultsync.core.model.GadgetSize
+import ir.jklqw.vaultsync.core.model.BentoPlacementEngine
+import ir.jklqw.vaultsync.core.model.DashboardGadgetConfig
 import ir.jklqw.vaultsync.core.model.GadgetType
+import ir.jklqw.vaultsync.core.sensors.SensorMathLogic
+import ir.jklqw.vaultsync.core.sensors.SystemTelemetryLogic
 import ir.jklqw.vaultsync.core.model.OverviewDashboardConfig
 import ir.jklqw.vaultsync.core.network.AccountProfileLogic
 import ir.jklqw.vaultsync.core.network.AllowedServerConfig
@@ -339,5 +343,61 @@ class CoreCodecsTest {
         assertEquals(VaultThemeMode.AMOLED, VaultThemeMode.fromStored("UNKNOWN"))
         assertEquals(VaultThemeMode.DARK, VaultThemeMode.fromStored("DARK"))
         assertEquals(VaultThemeMode.LIGHT, VaultThemeMode.fromStored("LIGHT"))
+    }
+
+    @Test
+    fun systemTelemetryAndSensorMathProduceValidRanges() {
+        val corePct = SystemTelemetryLogic.computeCoreUsagePercent(curKhz = 1_800_000L, minKhz = 600_000L, maxKhz = 2_400_000L)
+        assertTrue(corePct in 50f..80f)
+        assertEquals("512 B/s", SystemTelemetryLogic.formatSpeedBytesPerSec(512L))
+        assertTrue(SystemTelemetryLogic.formatSpeedBytesPerSec(2_048L).contains("KB/s"))
+
+        // Circular azimuth wrap-around smoothing (355 deg -> 5 deg should move across 0, not backward through 180)
+        val smoothed = SensorMathLogic.lowPassAzimuth(355f, 5f, alpha = 0.5f)
+        assertTrue(smoothed <= 2f || smoothed >= 358f)
+        assertEquals("N", SensorMathLogic.azimuthToCardinal(355f))
+        assertEquals("E", SensorMathLogic.azimuthToCardinal(90f))
+        assertEquals("SW", SensorMathLogic.azimuthToCardinal(225f))
+
+        val (pitch, roll) = SensorMathLogic.computeTiltAngles(0f, 0f, 9.81f)
+        assertTrue(kotlin.math.abs(pitch) < 1f && kotlin.math.abs(roll) < 1f)
+        assertTrue(SensorMathLogic.estimateAltitudeMeters(1013.25f) in -5f..5f)
+    }
+
+    @Test
+    fun bentoPlacementEngineHandlesAllFourSizesAndSnapResizeDrag() {
+        val list = listOf(
+            DashboardGadgetConfig(GadgetType.COMPASS, GadgetSize.TALL),
+            DashboardGadgetConfig(GadgetType.CPU_MONITOR, GadgetSize.COMPACT),
+            DashboardGadgetConfig(GadgetType.GPU_RENDER_MONITOR, GadgetSize.COMPACT),
+            DashboardGadgetConfig(GadgetType.CLOCK_CALENDAR, GadgetSize.WIDE),
+            DashboardGadgetConfig(GadgetType.GALLERY_SPOTLIGHT, GadgetSize.LARGE)
+        )
+        val placements = BentoPlacementEngine.computePlacements(list)
+        assertEquals(5, placements.size)
+        // COMPASS (1x2) at (0,0), CPU (1x1) at (1,0), GPU (1x1) at (1,1) -> fills rows 0..1 completely!
+        assertEquals(0, placements[0].col)
+        assertEquals(0, placements[0].row)
+        assertEquals(1, placements[1].col)
+        assertEquals(0, placements[1].row)
+        assertEquals(1, placements[2].col)
+        assertEquals(1, placements[2].row)
+        assertEquals(2, placements[3].row)
+        assertEquals(3, placements[4].row)
+        assertEquals(5, BentoPlacementEngine.totalRows(placements))
+
+        // Dragging bottom-right corner of 1x1 widget right by +120px & down by +120px snaps to 2x2
+        val snapped = BentoPlacementEngine.snapResizeDrag(
+            startSize = GadgetSize.COMPACT,
+            dragDxPx = 120f,
+            dragDyPx = 120f,
+            cellWidthPx = 180f,
+            cellHeightPx = 180f
+        )
+        assertEquals(GadgetSize.LARGE, snapped)
+
+        // Reorder by type
+        val reordered = OverviewDashboardConfig(list).reorderByType(GadgetType.CLOCK_CALENDAR, GadgetType.COMPASS)
+        assertEquals(GadgetType.CLOCK_CALENDAR, reordered.gadgets.first().type)
     }
 }

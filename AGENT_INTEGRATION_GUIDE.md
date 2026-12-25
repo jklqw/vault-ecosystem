@@ -387,7 +387,9 @@ Put the resulting Base64 string in **two places**:
 | `core/network/AccountProfileStore.kt` | Multi-vault server profile persistence & `AccountProfileLogic` helpers | Wire separate SQLite DB per vault profile if needed |
 | `core/model/OverviewGadgetModels.kt` | 10 Overview gadgets (`1×1`, `2×1`, `2×2`), Bento 2-column row packer & JSON codec | Add new gadget types |
 | `core/storage/DashboardPrefsStore.kt` | Persistent storage for Overview gadget layout & Privacy Blur mask | Sync dashboard layout via encrypted Drive if desired |
-| `ui/screens/OverviewScreen.kt` | Editable Overview Dashboard with 10 real-data gadgets, Edit Mode, Catalog Dialog & Privacy Mask | Add drag-and-drop or custom widget settings |
+| `core/sensors/SystemTelemetryCollector.kt` & `DeviceSensorHub.kt` | Non-root CPU/GPU/FPS/RAM/Battery/Network telemetry + lifecycle-aware Compass, Gyroscope & Environment sensors | Add additional sensor types if needed |
+| `ui/screens/overview/DraggableBentoGrid.kt` & `OverviewGadgetCards.kt` | Touch Drag-to-Reorder & Direct Corner Drag-to-Resize Bento grid (`1×1`, `2×1`, `1×2`, `2×2`) + 17 live gadget cards | Customize gadget visuals or add new cards |
+| `ui/screens/OverviewScreen.kt` | Editable Overview Dashboard hosting live telemetry, hardware sensors, Bento grid & categorized Widget Catalog | Connect new widgets |
 | `ui/screens/SettingsScreen.kt` | Dedicated Settings Hub (Security/Auto-Lock, VPN Firewall & DNS Log, Server/AI Policy, Gallery Privacy, Roles) | Add new app preferences |
 | `core/model/DriveFileModels.kt` | Pure Kotlin Drive File Manager logic (path normalization, breadcrumbs, sorting, filtering) | Extend virtual filters or MIME icon mapping |
 | `ui/screens/drive/DriveFileManagerView.kt` & `DriveGalleryView.kt` | Full Encrypted File Manager (folders, breadcrumbs, Grid/List, multi-select Move/Rename/Export/Delete, inline preview) + 3-column Gallery lightbox | Extend streaming video preview |
@@ -446,3 +448,9 @@ When coordinating all repos, execute in this exact order:
 - [x] **Phase 6 — Phone & Contacts Overhaul (FossifyOrg/Phone patterns)** (`PhoneFossifyModels.kt`, `PhonePrefsStore.kt`, modular `ui/screens/phone/*`, consecutive call collapsing, call filters, Favorites speed-dial grid, alphabetical Contacts & Contact Detail Dialog with SMS jump)
 - [x] **Phase 7 — Workspace Hub (Notes, SyncBoard, Calendar, Bookmarks)** (`WorkspaceModels.kt`, `NotesScreen.kt` with Month Grid Calendar + Agenda, Markdown Preview, Mood Chips & Tag-filtered Bookmarks)
 - [x] **Phase 8 — Final Polish, Theme Modes (Light/Dark/AMOLED) & Full Audit** (`Theme.kt` dynamic `AMOLED|Dark|Light` modes in `SettingsScreen`, full JUnit test suite in `CoreCodecsTest.kt`, and complete docs sync)
+
+### Phase 9–12 Continuation Roadmap
+- [x] **Phase 9 — System Telemetry & Hardware Sensor Gadgets** (`SystemTelemetryCollector.kt`, `DeviceSensorHub.kt`, CPU/GPU/FPS/Battery/Network/Compass/Gyro/Sensor Suite gadgets)
+- [x] **Phase 10 — Direct Hand Drag-to-Move & Drag-to-Resize Bento Grid** (`DraggableBentoGrid.kt`, `BentoPlacementEngine`, 4 sizes `1×1|2×1|1×2|2×2`, ghost snap preview, categorized catalog)
+- [ ] **Phase 11 — Full Samsung One UI Phone App Redesign** (`Keypad | Recents | Contacts`, expandable inline call drawers, swipe right-to-call / left-to-SMS, alphabetical Contacts scrubber)
+- [ ] **Phase 12 — Remove Separate AI Part in Messages** (unified inbox without separate AI tab/section/labels)

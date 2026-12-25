@@ -30,6 +30,7 @@ import ir.jklqw.vaultsync.core.model.VaultDriveFolder
 import ir.jklqw.vaultsync.core.model.GalleryAssetSummary
 import ir.jklqw.vaultsync.core.model.GalleryQualityPreset
 import ir.jklqw.vaultsync.core.model.InstalledAppRule
+import ir.jklqw.vaultsync.core.model.GadgetSize
 import ir.jklqw.vaultsync.core.model.GadgetType
 import ir.jklqw.vaultsync.core.model.MemoirEntry
 import ir.jklqw.vaultsync.core.model.MessagesMetaState
@@ -290,6 +291,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun cycleDashboardGadgetSize(type: GadgetType) = updateDashboard { it.cycleSize(type) }
     fun moveDashboardGadgetUp(type: GadgetType) = updateDashboard { it.moveUp(type) }
     fun moveDashboardGadgetDown(type: GadgetType) = updateDashboard { it.moveDown(type) }
+    fun setDashboardGadgetSize(type: GadgetType, size: GadgetSize) = updateDashboard { it.setSize(type, size) }
+    fun reorderDashboardGadget(fromType: GadgetType, toType: GadgetType) = updateDashboard { it.reorderByType(fromType, toType) }
     fun toggleDashboardPrivacyBlur() = updateDashboard { it.togglePrivacyBlur() }
     fun resetDashboardLayout() = updateDashboard { OverviewDashboardConfig.defaultConfig() }
 
