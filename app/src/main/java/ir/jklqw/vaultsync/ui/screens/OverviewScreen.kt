@@ -639,7 +639,7 @@ private fun RenderGadgetBody(
                     color = OneUiColors.AiAccent
                 )
                 Text(
-                    text = "Blocked $blockedCount • OK $allowed",
+                    text = "Blocked $blockedCount • OK $allowedCount",
                     color = OneUiColors.CallOutgoingGreen,
                     fontSize = 10.5.sp,
                     maxLines = 1,
