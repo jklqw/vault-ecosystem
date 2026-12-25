@@ -29,7 +29,10 @@ import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherSwipeDownAction
 import ir.jklqw.vaultsync.core.launcher.LauncherWorkspaceConfig
 import ir.jklqw.vaultsync.core.launcher.SpotlightResult
+import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
+import ir.jklqw.vaultsync.core.launcher.LauncherStyleLogic
 import ir.jklqw.vaultsync.core.launcher.UniversalSearchEngine
+import ir.jklqw.vaultsync.core.launcher.VaultDockMode
 import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
 import java.time.LocalDate
 import java.time.YearMonth
@@ -568,5 +571,61 @@ class CoreCodecsTest {
 
         assertEquals(LauncherSwipeDownAction.SEARCH, LauncherSwipeDownAction.fromStored("UNKNOWN"))
         assertEquals(LauncherDoubleTapAction.LOCK_VAULT, LauncherDoubleTapAction.fromStored(null))
+    }
+
+    @Test
+    fun homeWorkspaceSupportsDragReorderAutoFolderMergeAndPageManagement() {
+        var ws = LauncherWorkspaceConfig.defaultConfig()
+        val cam = LauncherAppEntry("com.android.camera", ".Cam", "Camera")
+        val calc = LauncherAppEntry("com.android.calc", ".Calc", "Calculator")
+        val maps = LauncherAppEntry("org.osmand", ".Maps", "OsmAnd")
+
+        ws = HomeWorkspaceLogic.pinApp(ws, 0, cam)
+        ws = HomeWorkspaceLogic.pinApp(ws, 0, calc)
+        ws = HomeWorkspaceLogic.pinApp(ws, 0, maps)
+        assertEquals(3, ws.pages[0].items.size)
+
+        val camId = ws.pages[0].items[0].id
+        val mapsId = ws.pages[0].items[2].id
+        ws = HomeWorkspaceLogic.reorderItems(ws, 0, mapsId, camId)
+        assertEquals(mapsId, ws.pages[0].items[0].id)
+
+        val draggedPinId = ws.pages[0].items[1].id
+        val targetPinId = ws.pages[0].items[2].id
+        ws = HomeWorkspaceLogic.mergePinsIntoNewFolder(ws, 0, draggedPinId, targetPinId, "Utilities")
+        assertEquals(2, ws.pages[0].items.size)
+        val mergedFolder = ws.pages[0].items.filterIsInstance<HomeItem.AppFolder>().first()
+        assertEquals("Utilities", mergedFolder.title)
+        assertEquals(2, mergedFolder.apps.size)
+
+        ws = HomeWorkspaceLogic.addPage(ws, "Work")
+        ws = HomeWorkspaceLogic.renamePage(ws, 1, "Office")
+        assertEquals("Office", ws.pages[1].title)
+        ws = HomeWorkspaceLogic.movePage(ws, 1, 0)
+        assertEquals("Office", ws.pages[0].title)
+    }
+
+    @Test
+    fun launcherStyleLogicResolvesHybridDockClampsScrimAndParsesEnums() {
+        assertEquals(LauncherIconShape.SQUIRCLE, LauncherIconShape.fromStored("INVALID"))
+        assertEquals(LauncherIconShape.LEAF, LauncherIconShape.fromStored("LEAF"))
+        assertEquals(VaultDockMode.HYBRID_DOCK, VaultDockMode.fromStored("HYBRID_DOCK"))
+        assertEquals(LauncherStyleLogic.MIN_SCRIM_ALPHA, LauncherStyleLogic.clampScrimAlpha(0.01f))
+        assertEquals(LauncherStyleLogic.MAX_SCRIM_ALPHA, LauncherStyleLogic.clampScrimAlpha(0.99f))
+
+        val apps = listOf(
+            LauncherAppEntry("org.browser", ".Main", "Browser", launchCount = 10, lastLaunchedMs = 3000L),
+            LauncherAppEntry("com.secret", ".Main", "Secret", launchCount = 99, lastLaunchedMs = 9000L),
+            LauncherAppEntry("com.cam", ".Main", "Camera", launchCount = 3, lastLaunchedMs = 2000L),
+            LauncherAppEntry("com.music", ".Main", "Music", launchCount = 1, lastLaunchedMs = 1000L)
+        )
+        val dock = LauncherStyleLogic.resolveHybridDockApps(
+            allApps = apps,
+            dockPackages = listOf("com.music"),
+            workspace = LauncherWorkspaceConfig.defaultConfig(),
+            hiddenPackages = setOf("com.secret"),
+            maxApps = 4
+        )
+        assertEquals(listOf("com.music", "org.browser", "com.cam"), dock.map { it.packageName })
     }
 }
