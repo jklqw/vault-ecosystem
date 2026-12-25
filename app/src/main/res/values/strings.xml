@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">VaultSync</string>
+    <string name="vpn_service_label">VaultSync Traffic Firewall</string>
+</resources>

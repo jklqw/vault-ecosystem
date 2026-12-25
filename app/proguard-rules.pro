@@ -1,0 +1,2 @@
+-keep class ir.jklqw.vaultsync.core.model.** { *; }
+-dontwarn java.lang.invoke.StringConcatFactory

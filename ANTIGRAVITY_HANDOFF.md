@@ -1,0 +1,88 @@
+# ANTIGRAVITY HANDOFF SPECIFICATION (`agy` / Local Dev Environment Tasks)
+
+> **Scope:** Everything that can be implemented purely in Kotlin/Compose/AndroidX without an Android SDK toolchain, NDK compiler, GitHub access, or physical device has **already been implemented** in this codebase (encryption, explicit `X-Vault-Data-Type` + `X-Ciphertext-SHA256` verification, Gallery quality compression + EXIF stripping + 1 MB chunking, DNS domain sniffer VPN firewall, Per-App rules, T9 dialer, vCard `.vcf` & iCalendar `.ics` codecs, Messenger SMS + isolated AI chats, One UI floating island bar, auto-lock, and `.zkcal.json` bootstrap export).
+>
+> Below are **ONLY the tasks that genuinely require your local machine, Android SDK/NDK, GitHub repositories, or a real Android device**, ready to execute step-by-step with **Antigravity CLI (`agy`)**.
+
+---
+
+## Task 1 — Gradle Build, SDK Verification & Missing Launcher Icons
+**Why it must run locally:** No Android SDK (`compileSdk 35`), Gradle daemon, or Maven Central access exists inside the generation sandbox.
+
+1. Run inside `vault-sync-android/`:
+   ```bash
+   ./gradlew assembleDebug testDebugUnitTest
+   ```
+2. Fix any minor Kotlin/Compose API signature warnings against `compileSdk 35` / `compose-bom:2024.10.01`.
+3. Generate adaptive launcher icons (`mipmap-anydpi-v26/ic_launcher.xml` + foreground/background vectors) and reference them in `AndroidManifest.xml`.
+4. Add `gradlew` / `gradlew.bat` wrapper binaries (`gradle wrapper --gradle-version 8.9`).
+
+---
+
+## Task 2 — Connect & Align Real GitHub Repositories (`jklqw/Drive`, `jklqw/MEMOIR`, `SyncBoard`, `calendar-vault`)
+**Why it must run locally:** GitHub repos are private/external and not readable from the sandbox.
+
+### 2.1 `jklqw/Drive` Server Implementation
+Implement the exact Blob API contract documented in `AGENT_INTEGRATION_GUIDE.md` Section 4:
+- `PUT /api/v1/blobs/:blobId`:
+  - Read headers: `X-Vault-Data-Type`, `X-Blob-Kind` (`record|manifest|chunk`), `X-Ciphertext-SHA256`, optional `X-Chunk-Index`, `X-Chunk-Total`, optional `If-Match`.
+  - **Mandatory integrity check:** Compute `SHA256(rawRequestBody)`. If it does not equal `X-Ciphertext-SHA256`, reject with `HTTP 422 Unprocessable Entity` (`HASH_MISMATCH`).
+  - Persist `dataType`, `blobKind`, `ciphertextSha256`, `etag`, `sizeBytes`, `updatedAt` in DB/sidecar metadata so Drive can show per-type storage usage (`gallery`, `calendar`, `sms`, `aichat`, `memoir`, `syncboard`, `contacts`, `calls`, `bookmarks`) without decrypting anything.
+  - Return `ETag` and `X-Server-Signature` (`ECDSA-P256`).
+- `GET /api/v1/blobs/:blobId`:
+  - Echo `ETag`, `X-Vault-Data-Type`, `X-Ciphertext-SHA256`, and `X-Server-Signature`.
+- `GET /api/v1/blobs?prefix=<p>&dataType=<optional>`:
+  - Return JSON array including `blobId`, `dataType`, `blobKind`, `ciphertextSha256`, `etag`, `updatedAt`, `sizeBytes`.
+
+### 2.2 `jklqw/MEMOIR` & `SyncBoard` Crypto Alignment
+- Verify whether `jklqw/MEMOIR` uses **Argon2id** or **PBKDF2-SHA256**:
+  - If `MEMOIR` uses Argon2id, add a zero-tracker JNI Argon2id binding (e.g., `com.lambdapioneer.argon2kt:argon2kt` or native `libargon2` compiled via Android NDK) and implement `MasterKdfProvider` in `core/crypto/ZeroKnowledgeCrypto.kt` with the exact same `(m, t, p)` parameters used by `MEMOIR` and `calendar-vault`.
+- Update `calendar-vault/src/adapters/httpDriveAdapter.ts` to send `X-Vault-Data-Type`, `X-Blob-Kind`, and `X-Ciphertext-SHA256` on `PUT` and verify `X-Ciphertext-SHA256` on `GET` so Web and Android share identical server validation.
+
+### 2.3 Website AI Gateway Wiring
+- Expose `POST /api/v1/ai/chat` on your website backend (matching Section 4.2 of `AGENT_INTEGRATION_GUIDE.md`) and sign responses with `X-Server-Signature`.
+
+---
+
+## Task 3 — Streaming Hardware Video Transcoding & Large Video (>40 MB) Chunking
+**Why it must run locally:** Pure Android `BitmapFactory` handles photo resizing & EXIF stripping cleanly, whereas compressing large MP4/HEVC videos (for `HIGH`/`BALANCED`/`DATA_SAVER` quality presets) requires **AndroidX Media3 Transformer** (hardware `MediaCodec`) or streaming chunk reads from `FileInputStream`.
+
+1. Add `androidx.media3:media3-transformer` (pure AndroidX, 0 trackers) to `app/build.gradle.kts`.
+2. In `modules/gallery/GalleryMediaProcessor.kt`, add a `processVideo()` branch that:
+   - For `ORIGINAL`: streams chunks directly from `ContentResolver.openInputStream(uri)` in 1 MB windows (avoiding loading >40 MB videos into RAM) and computes incremental SHA-256 + per-chunk AES-256-GCM encryption.
+   - For `HIGH` (1080p), `BALANCED` (720p), `DATA_SAVER` (480p): transcodes via `Media3 Transformer` before streaming into 1 MB encrypted chunks.
+3. Add a full-screen zoomable Gallery Lightbox / Video Player (reassembling encrypted chunks from Drive on demand into a temporary in-memory `MediaDataSource`).
+
+---
+
+## Task 4 — Optional Deep Open-Source Component Adoption (Fossify Suite / Silence / NetGuard)
+We already implemented pure-Kotlin versions of T9 matching, vCard `.vcf`, iCalendar `.ics`, DNS query sniffing, and Per-App firewall allowlisting directly in this project. If you want full carrier-grade replacements for stock OS apps, Antigravity can pull specific Apache-2.0 / GPL-3.0 modules locally from these trusted open-source repos:
+
+| Feature Area | Recommended Open-Source Reference | Specific Capability to Port Locally |
+|---|---|---|
+| **In-Call Audio / Bluetooth / Dual-SIM UI** | `FossifyOrg/Phone` | Full `CallAudioState` routing (Speaker / Earpiece / Bluetooth / Mute / Hold / DTMF keypad during live call) inside `VaultInCallService.kt` |
+| **MMS Binary Parsing & Group SMS** | `FossifyOrg/Messages` or `SilenceIM/Silence` | Full PDU/MMS attachment extraction (`MmsWapPushReceiver.kt`) + Signal-style Axolotl/Double-Ratchet key exchange over SMS (upgrading our static-secret `[ZK1]` scheme to Forward-Secret ratchet) |
+| **Full Gallery Viewer & Subsampling** | `FossifyOrg/Gallery` | `SubsamplingScaleImageView` + EXIF orientation matrix rotation (`androidx.exifinterface:exifinterface`) before Bitmap scaling |
+| **Local Forwarding VPN (Optional Selective Proxy)** | `M66B/NetGuard` | Native C (`tun2socks` / `netguard.c` via NDK) ONLY if you later want `ALL_APPS` mode to *forward* allowed traffic through the VPN instead of `excludeRoute` / `addDisallowedApplication` |
+
+*(Note on licensing: `FossifyOrg/*` and `M66B/NetGuard` are GPL-3.0; if keeping this app personal/private or GPL-3.0, direct porting is fine. For closed-source distribution, re-implement cleanly from specs.)*
+
+---
+
+## Task 5 — Production Keystore, TLS SPKI Pinning & Live Tracker Audit on Physical Device
+**Why it must run locally:** Requires your production server certificate, private signing key, and a physical Android device/emulator.
+
+1. Extract your server's real TLS SPKI SHA-256 pin:
+   ```bash
+   openssl x509 -in fullchain.pem -pubkey -noout      | openssl pkey -pubin -outform der      | openssl dgst -sha256 -binary      | openssl enc -base64
+   ```
+2. Generate ECDSA-P256 server signing keypair:
+   ```bash
+   openssl ecparam -name prime256v1 -genkey -noout -out server_priv.pem
+   openssl ec -in server_priv.pem -pubout -outform DER | base64 -w0
+   ```
+3. Paste the SPKI pin into `app/src/main/res/xml/network_security_config.xml` and default `AllowedServerConfig.kt`.
+4. Build release APK (`./gradlew assembleRelease`) and run:
+   - **Static Tracker Scan:** `exodus-standalone` / ClassyShark3xodus -> verify **0 trackers, 0 telemetry SDKs**.
+   - **Dynamic Network Audit:** Install **PCAPdroid** (non-root VPN capture) or run `tcpdump` on a test Wi-Fi hotspot -> verify **0 packets** in offline mode, and **100% of packets exclusively to your allowlisted server IP** during Drive sync & AI chat.
+   - **Integrity Fault Injection Test:** Flip 1 byte of a blob on the Drive server -> run Sync on Android -> verify client raises `CORRUPT_BLOB` / `MANIFEST_HASH_MISMATCH` and refuses to decrypt or overwrite local data.

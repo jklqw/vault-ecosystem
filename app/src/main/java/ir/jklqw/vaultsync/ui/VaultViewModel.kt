@@ -1,0 +1,714 @@
+package ir.jklqw.vaultsync.ui
+
+import android.Manifest
+import android.app.Application
+import android.app.role.RoleManager
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
+import android.provider.Telephony
+import android.util.Base64
+import androidx.core.content.ContextCompat
+import ir.jklqw.vaultsync.core.model.PendingChatAttachment
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import ir.jklqw.vaultsync.VaultSyncApp
+import ir.jklqw.vaultsync.core.VaultLockState
+import ir.jklqw.vaultsync.core.model.BookmarkItem
+import ir.jklqw.vaultsync.core.model.CalendarVaultEntry
+import ir.jklqw.vaultsync.core.model.CallVaultEntry
+import ir.jklqw.vaultsync.core.model.ContactVaultEntry
+import ir.jklqw.vaultsync.core.model.GalleryAssetSummary
+import ir.jklqw.vaultsync.core.model.GalleryQualityPreset
+import ir.jklqw.vaultsync.core.model.InstalledAppRule
+import ir.jklqw.vaultsync.core.model.MemoirEntry
+import ir.jklqw.vaultsync.core.model.MessengerThreadItem
+import ir.jklqw.vaultsync.core.model.SyncBoardDocType
+import ir.jklqw.vaultsync.core.model.SyncBoardDocument
+import ir.jklqw.vaultsync.core.model.SyncModule
+import ir.jklqw.vaultsync.core.model.SyncReport
+import ir.jklqw.vaultsync.core.network.AllowedServerConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class SetupReadiness(
+    val isDefaultDialer: Boolean = false,
+    val isDefaultSms: Boolean = false,
+    val callsAndContactsGranted: Boolean = false,
+    val smsPermissionsGranted: Boolean = false,
+    val mediaPermissionsGranted: Boolean = false,
+    val calendarPermissionsGranted: Boolean = false,
+    val notificationsGranted: Boolean = false
+)
+
+data class VaultUiState(
+    val lockState: VaultLockState = VaultLockState.LOCKED,
+    val busy: Boolean = false,
+    val aiThinking: Boolean = false,
+    val showInitialSetup: Boolean = false,
+    val setupReadiness: SetupReadiness = SetupReadiness(),
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+    val moduleCounts: Map<SyncModule, Int> = emptyMap(),
+    val lastSync: SyncReport? = null,
+    val serverConfig: AllowedServerConfig = AllowedServerConfig(),
+    val messengerThreads: List<MessengerThreadItem> = emptyList(),
+    val activeThreadKey: String? = null,
+    val galleryAssets: List<GalleryAssetSummary> = emptyList(),
+    val memoirEntries: List<MemoirEntry> = emptyList(),
+    val syncBoardDocs: List<SyncBoardDocument> = emptyList(),
+    val calendarEvents: List<CalendarVaultEntry> = emptyList(),
+    val contacts: List<ContactVaultEntry> = emptyList(),
+    val bookmarks: List<BookmarkItem> = emptyList(),
+    val callList: List<CallVaultEntry> = emptyList(),
+    val installedApps: List<InstalledAppRule> = emptyList(),
+    val pendingSharedBookmarkUrl: String? = null
+)
+
+class VaultViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val manager = (application as VaultSyncApp).vaultManager
+    @Volatile
+    private var lastAutoSyncMs: Long = 0L
+    @Volatile
+    private var autoSyncInFlight: Boolean = false
+
+    private val _state = MutableStateFlow(
+        VaultUiState(
+            lockState = manager.getLockState(),
+            serverConfig = manager.loadServerConfig()
+        )
+    )
+    val state: StateFlow<VaultUiState> = _state.asStateFlow()
+
+    init {
+        if (manager.isUnlocked) {
+            refreshAll()
+            triggerAutoSyncIfDue(force = true)
+        }
+    }
+
+    fun onAppResumed() {
+        if (manager.checkAutoLockTimeout()) {
+            _state.value = VaultUiState(
+                lockState = VaultLockState.LOCKED,
+                serverConfig = manager.loadServerConfig(),
+                setupReadiness = inspectSetupReadiness(),
+                statusMessage = "قفل خودکار پس از عدم فعالیت فعال شد."
+            )
+        } else {
+            manager.touchActivity()
+            refreshSetupReadiness()
+            if (manager.isUnlocked) {
+                triggerAutoSyncIfDue(force = false)
+            }
+        }
+    }
+
+    /**
+     * Automatically collects all granted device modules and syncs encrypted envelopes
+     * with Drive in the background (no manual sync buttons needed).
+     */
+    fun triggerAutoSyncIfDue(force: Boolean = false) {
+        if (!manager.isUnlocked || autoSyncInFlight) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastAutoSyncMs < 30_000L) return
+        autoSyncInFlight = true
+        lastAutoSyncMs = now
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val r = inspectSetupReadiness()
+                if (r.callsAndContactsGranted) {
+                    runCatching { manager.collectModuleFromDevice(SyncModule.CONTACTS) }
+                    runCatching { manager.collectModuleFromDevice(SyncModule.CALLS) }
+                }
+                if (r.smsPermissionsGranted) {
+                    runCatching { manager.collectModuleFromDevice(SyncModule.SMS) }
+                }
+                if (r.calendarPermissionsGranted) {
+                    runCatching { manager.collectModuleFromDevice(SyncModule.CALENDAR) }
+                }
+                if (r.mediaPermissionsGranted) {
+                    runCatching { manager.collectModuleFromDevice(SyncModule.GALLERY) }
+                }
+                runCatching { manager.syncWithDrive() }
+                refreshAllInternal()
+            } finally {
+                autoSyncInFlight = false
+            }
+        }
+    }
+
+    fun inspectSetupReadiness(): SetupReadiness {
+        val ctx = getApplication<Application>()
+        fun has(perm: String) = ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
+
+        val isDialer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ctx.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) == true
+        } else false
+
+        val isSms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ctx.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_SMS) == true
+        } else {
+            Telephony.Sms.getDefaultSmsPackage(ctx) == ctx.packageName
+        }
+
+        val callsAndContacts = has(Manifest.permission.READ_CONTACTS) &&
+            has(Manifest.permission.READ_CALL_LOG) &&
+            has(Manifest.permission.CALL_PHONE)
+
+        val smsPerms = has(Manifest.permission.READ_SMS) &&
+            has(Manifest.permission.SEND_SMS) &&
+            has(Manifest.permission.RECEIVE_SMS)
+
+        val mediaPerms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            has(Manifest.permission.READ_MEDIA_IMAGES) && has(Manifest.permission.READ_MEDIA_VIDEO)
+        } else {
+            has(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+
+        val calendarPerms = has(Manifest.permission.READ_CALENDAR) && has(Manifest.permission.WRITE_CALENDAR)
+        val notifPerms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            has(Manifest.permission.POST_NOTIFICATIONS)
+        } else true
+
+        return SetupReadiness(
+            isDefaultDialer = isDialer,
+            isDefaultSms = isSms,
+            callsAndContactsGranted = callsAndContacts,
+            smsPermissionsGranted = smsPerms,
+            mediaPermissionsGranted = mediaPerms,
+            calendarPermissionsGranted = calendarPerms,
+            notificationsGranted = notifPerms
+        )
+    }
+
+    fun refreshSetupReadiness() {
+        _state.value = _state.value.copy(setupReadiness = inspectSetupReadiness())
+    }
+
+    fun openInitialSetup() {
+        _state.value = _state.value.copy(
+            showInitialSetup = true,
+            setupReadiness = inspectSetupReadiness(),
+            errorMessage = null
+        )
+    }
+
+    fun completeInitialSetup(updatedConfig: AllowedServerConfig, collectGrantedNow: Boolean) {
+        val finalCfg = updatedConfig.copy(onboardingCompleted = true)
+        manager.saveServerConfig(finalCfg)
+        _state.value = _state.value.copy(
+            serverConfig = finalCfg,
+            showInitialSetup = false,
+            setupReadiness = inspectSetupReadiness(),
+            statusMessage = "تنظیمات اولیه ذخیره شد و خزانه آماده استفاده است."
+        )
+        if (collectGrantedNow && manager.isUnlocked) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val r = inspectSetupReadiness()
+                val modules = buildList {
+                    if (r.callsAndContactsGranted) {
+                        add(SyncModule.CONTACTS)
+                        add(SyncModule.CALLS)
+                    }
+                    if (r.smsPermissionsGranted) add(SyncModule.SMS)
+                    if (r.calendarPermissionsGranted) add(SyncModule.CALENDAR)
+                    if (r.mediaPermissionsGranted) add(SyncModule.GALLERY)
+                }
+                var totalCollected = 0
+                modules.forEach { m ->
+                    runCatching { totalCollected += manager.collectModuleFromDevice(m) }
+                }
+                refreshAllInternal()
+                if (modules.isNotEmpty()) {
+                    _state.value = _state.value.copy(
+                        statusMessage = "راه‌اندازی کامل شد • $totalCollected مورد از ${modules.size} بخش رمزنگاری شد."
+                    )
+                }
+            }
+        }
+    }
+
+    fun onAppBackgrounded() {
+        manager.touchActivity()
+    }
+
+    fun selectThread(threadKey: String?) {
+        _state.value = _state.value.copy(activeThreadKey = threadKey)
+    }
+
+    fun clearBanner() {
+        _state.value = _state.value.copy(statusMessage = null, errorMessage = null)
+    }
+
+    fun reportError(message: String) {
+        _state.value = _state.value.copy(errorMessage = message)
+    }
+
+    fun openSmsConversation(address: String) {
+        val trimmed = address.trim()
+        if (trimmed.isEmpty()) return
+        _state.value = _state.value.copy(activeThreadKey = "sms:$trimmed")
+    }
+
+    fun onSharedUrlReceived(url: String) {
+        _state.value = _state.value.copy(pendingSharedBookmarkUrl = url)
+        if (manager.isUnlocked) {
+            addBookmark(title = "Shared Link", url = url, tagsRaw = "browser")
+            _state.value = _state.value.copy(pendingSharedBookmarkUrl = null)
+        }
+    }
+
+    fun initializeVault(passphrase: String, autoLockMinutes: Int = 5) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.value = _state.value.copy(busy = true, errorMessage = null)
+            try {
+                manager.initializeVault(passphrase)
+                val updatedCfg = manager.loadServerConfig().copy(autoLockMinutes = autoLockMinutes)
+                manager.saveServerConfig(updatedCfg)
+                _state.value = _state.value.copy(
+                    lockState = VaultLockState.UNLOCKED,
+                    busy = false,
+                    serverConfig = updatedCfg,
+                    showInitialSetup = !updatedCfg.onboardingCompleted,
+                    setupReadiness = inspectSetupReadiness(),
+                    statusMessage = "خزانه رمزنگاری‌شده ایجاد شد."
+                )
+                refreshAllInternal()
+                if (!updatedCfg.onboardingCompleted) return@launch
+                triggerAutoSyncIfDue(force = true)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(busy = false, errorMessage = e.message)
+            }
+        }
+    }
+
+    fun unlockVault(passphrase: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.value = _state.value.copy(busy = true, errorMessage = null)
+            try {
+                manager.unlock(passphrase)
+                val cfg = manager.loadServerConfig()
+                _state.value = _state.value.copy(
+                    lockState = VaultLockState.UNLOCKED,
+                    busy = false,
+                    showInitialSetup = !cfg.onboardingCompleted,
+                    setupReadiness = inspectSetupReadiness()
+                )
+                refreshAllInternal()
+                _state.value.pendingSharedBookmarkUrl?.let { pending ->
+                    manager.bookmarkManager.addBookmark(
+                        title = "Shared Link",
+                        url = pending,
+                        tags = listOf("browser"),
+                        deviceId = manager.getOrCreateDeviceId()
+                    )
+                    _state.value = _state.value.copy(pendingSharedBookmarkUrl = null)
+                    refreshAllInternal()
+                }
+                triggerAutoSyncIfDue(force = true)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(busy = false, errorMessage = e.message)
+            }
+        }
+    }
+
+    fun lockVault() {
+        manager.lock()
+        _state.value = VaultUiState(
+            lockState = VaultLockState.LOCKED,
+            serverConfig = manager.loadServerConfig(),
+            statusMessage = "کلیدها از RAM پاک شدند و خزانه قفل شد."
+        )
+    }
+
+    fun wipeLocalVault() {
+        viewModelScope.launch(Dispatchers.IO) {
+            manager.wipeLocalVault()
+            val resetCfg = manager.loadServerConfig().copy(onboardingCompleted = false)
+            manager.saveServerConfig(resetCfg)
+            _state.value = VaultUiState(
+                lockState = VaultLockState.UNINITIALIZED,
+                serverConfig = resetCfg,
+                showInitialSetup = false,
+                statusMessage = "خزانه محلی پاکسازی شد."
+            )
+        }
+    }
+
+    fun refreshAll() {
+        viewModelScope.launch(Dispatchers.IO) {
+            refreshAllInternal()
+        }
+    }
+
+    private fun refreshAllInternal() {
+        if (!manager.isUnlocked) return
+        _state.value = _state.value.copy(
+            lockState = manager.getLockState(),
+            moduleCounts = manager.getModuleCounts(),
+            lastSync = manager.getLastSyncReport(),
+            serverConfig = manager.loadServerConfig(),
+            messengerThreads = manager.getUnifiedMessengerThreads(),
+            galleryAssets = manager.galleryCollector.listEncryptedGallery(),
+            memoirEntries = manager.notesRepo.listMemoirEntries(),
+            syncBoardDocs = manager.notesRepo.listSyncBoardDocuments(),
+            calendarEvents = manager.calendarCollector.listEncryptedEvents(),
+            contacts = manager.contactsCollector.listEncryptedContacts(),
+            bookmarks = manager.bookmarkManager.listBookmarks(),
+            callList = manager.callManager.listEncryptedCalls(),
+            installedApps = manager.listInstalledUserApps()
+        )
+    }
+
+    fun collectModule(module: SyncModule) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.value = _state.value.copy(busy = true, errorMessage = null)
+            try {
+                val n = manager.collectModuleFromDevice(module)
+                refreshAllInternal()
+                val extra = if (module == SyncModule.GALLERY) {
+                    " (کیفیت: ${manager.loadServerConfig().galleryQuality.titleFa})"
+                } else ""
+                _state.value = _state.value.copy(
+                    busy = false,
+                    statusMessage = "${module.titleFa}: $n مورد رمزنگاری و ذخیره شد$extra."
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    busy = false,
+                    errorMessage = "خطا در خواندن ${module.titleFa}: ${e.message}"
+                )
+            }
+        }
+    }
+
+    fun syncWithDrive() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.value = _state.value.copy(busy = true, errorMessage = null)
+            try {
+                val report = manager.syncWithDrive()
+                refreshAllInternal()
+                _state.value = _state.value.copy(
+                    busy = false,
+                    lastSync = report,
+                    statusMessage = "سینک با Drive تکمیل شد (ارسال: ${report.pushed} • تیکه‌های گالری: ${report.chunksUploaded} • هش‌های تاییدشده: ${report.hashesVerified})"
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    busy = false,
+                    errorMessage = "خطا در سینک Drive: ${e.message}"
+                )
+            }
+        }
+    }
+
+    fun setGalleryQuality(preset: GalleryQualityPreset) {
+        manager.updateGalleryQuality(preset)
+        _state.value = _state.value.copy(
+            serverConfig = manager.loadServerConfig(),
+            statusMessage = "کیفیت آپلود گالری روی «${preset.titleFa}» تنظیم شد."
+        )
+    }
+
+    fun toggleFirewallAppBypass(pkg: String) {
+        val cfg = manager.loadServerConfig()
+        val next = cfg.firewallBypassPackages.toMutableSet()
+        if (!next.add(pkg)) next.remove(pkg)
+        val updated = cfg.copy(firewallBypassPackages = next)
+        manager.saveServerConfig(updated)
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.value = _state.value.copy(
+                serverConfig = updated,
+                installedApps = manager.listInstalledUserApps(),
+                statusMessage = "لیست استثنای فایروال به‌روزرسانی شد (برای اعمال، فایروال را ری‌استارت کنید)."
+            )
+        }
+    }
+
+    fun writeExportToUri(uri: Uri, kind: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val text = when (kind) {
+                    "vcf" -> manager.exportContactsVCard()
+                    "ics" -> manager.exportCalendarIcs()
+                    "bootstrap" -> manager.exportEncryptedBootstrapJson()
+                    else -> ""
+                }
+                getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8))
+                }
+                _state.value = _state.value.copy(
+                    statusMessage = when (kind) {
+                        "vcf" -> "مخاطبین با فرمت استاندارد vCard (.vcf) خروجی گرفته شد."
+                        "ics" -> "تقویم با فرمت استاندارد iCalendar (.ics) خروجی گرفته شد."
+                        else -> "بسته Bootstrap رمزنگاری‌شده (.zkcal.json) برای همسان‌سازی با وب ذخیره شد."
+                    }
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(errorMessage = "خطا در خروجی فایل: ${e.message}")
+            }
+        }
+    }
+
+    fun startModelConversation(
+        modelId: String,
+        title: String = modelId,
+        systemPrompt: String = "",
+        firstPrompt: String = "",
+        attachment: PendingChatAttachment? = null
+    ) {
+        // Reuse an existing conversation with the same model title if no firstPrompt is given
+        val existing = _state.value.messengerThreads
+            .filterIsInstance<ir.jklqw.vaultsync.core.model.MessengerThreadItem.AiThread>()
+            .firstOrNull { it.thread.model.equals(modelId, ignoreCase = true) && it.thread.title.equals(title, ignoreCase = true) }
+        if (existing != null && firstPrompt.isBlank() && attachment == null) {
+            _state.value = _state.value.copy(activeThreadKey = existing.threadKey)
+            return
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.value = _state.value.copy(aiThinking = firstPrompt.isNotBlank() || attachment != null, errorMessage = null)
+            try {
+                val deviceId = manager.getOrCreateDeviceId()
+                val created = manager.aiChatManager.createThread(
+                    title = title.ifBlank { modelId },
+                    model = modelId,
+                    systemPrompt = systemPrompt,
+                    deviceId = deviceId
+                )
+                _state.value = _state.value.copy(activeThreadKey = "ai:${created.id}")
+                refreshAllInternal()
+
+                if (firstPrompt.isNotBlank() || attachment != null) {
+                    manager.aiChatManager.sendMessage(created.id, firstPrompt, deviceId, attachment)
+                    refreshAllInternal()
+                }
+                _state.value = _state.value.copy(aiThinking = false)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    aiThinking = false,
+                    errorMessage = "Message error: ${e.message}"
+                )
+            }
+        }
+    }
+
+    fun startNewAiChat(title: String, systemPrompt: String, firstPrompt: String) {
+        val cfg = manager.loadServerConfig()
+        val model = cfg.aiModelName.ifBlank { "gemini-2.5-flash" }
+        startModelConversation(
+            modelId = model,
+            title = title.ifBlank { model },
+            systemPrompt = systemPrompt,
+            firstPrompt = firstPrompt
+        )
+    }
+
+    fun sendAiMessage(threadId: String, text: String, attachment: PendingChatAttachment? = null) {
+        if (text.isBlank() && attachment == null) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.value = _state.value.copy(aiThinking = true, errorMessage = null)
+            try {
+                manager.aiChatManager.sendMessage(threadId, text, manager.getOrCreateDeviceId(), attachment)
+                refreshAllInternal()
+                _state.value = _state.value.copy(aiThinking = false)
+            } catch (e: Exception) {
+                refreshAllInternal()
+                _state.value = _state.value.copy(
+                    aiThinking = false,
+                    errorMessage = "Error: ${e.message}"
+                )
+            }
+        }
+    }
+
+    fun deleteAiThread(threadId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            manager.aiChatManager.deleteThread(threadId, manager.getOrCreateDeviceId())
+            _state.value = _state.value.copy(activeThreadKey = null)
+            refreshAllInternal()
+        }
+    }
+
+    fun sendSms(
+        address: String,
+        body: String,
+        encryptOnWire: Boolean,
+        peerSecret: String,
+        attachment: PendingChatAttachment? = null
+    ) {
+        if (body.isBlank() && attachment == null) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                manager.smsManager.sendSms(
+                    destination = address,
+                    plaintextMessage = body,
+                    encryptOnWire = encryptOnWire,
+                    peerSharedSecret = peerSecret,
+                    deviceId = manager.getOrCreateDeviceId(),
+                    attachment = attachment
+                )
+                refreshAllInternal()
+                _state.value = _state.value.copy(
+                    activeThreadKey = "sms:${address.trim()}"
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(errorMessage = "Failed to send: ${e.message}")
+            }
+        }
+    }
+
+    fun createAttachmentFromUri(uri: Uri, type: String): PendingChatAttachment? {
+        return try {
+            val ctx = getApplication<Application>()
+            val cr = ctx.contentResolver
+            var displayName = when (type) {
+                "image" -> "photo_${System.currentTimeMillis()}.jpg"
+                "voice" -> "voice_${System.currentTimeMillis()}.m4a"
+                else -> "file_${System.currentTimeMillis()}"
+            }
+            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val name = c.getString(0)
+                    if (!name.isNullOrBlank()) displayName = name
+                }
+            }
+            val dir = File(ctx.filesDir, "chat_media").apply { mkdirs() }
+            val safeExt = displayName.substringAfterLast('.', "").take(8).takeIf { it.isNotBlank() }?.let { ".$it" } ?: ""
+            val dest = File(dir, "att_${UUID.randomUUID()}$safeExt")
+            cr.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { out -> input.copyTo(out) }
+            } ?: return null
+
+            val previewB64 = if (type == "image") {
+                encodeImagePreviewBase64(dest)
+            } else null
+
+            PendingChatAttachment(
+                type = type,
+                localPath = dest.absolutePath,
+                label = displayName,
+                previewBase64 = previewB64
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun createBitmapAttachment(bitmap: Bitmap): PendingChatAttachment? {
+        return try {
+            val ctx = getApplication<Application>()
+            val dir = File(ctx.filesDir, "chat_media").apply { mkdirs() }
+            val dest = File(dir, "cam_${UUID.randomUUID()}.jpg")
+            dest.outputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+            }
+            PendingChatAttachment(
+                type = "image",
+                localPath = dest.absolutePath,
+                label = "Camera photo",
+                previewBase64 = encodeImagePreviewBase64(dest)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun encodeImagePreviewBase64(file: File): String? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 480 || bounds.outHeight / sample > 480) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+            val out = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 72, out)
+            bmp.recycle()
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun addMemoir(title: String, body: String, mood: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            manager.notesRepo.saveMemoirEntry(
+                title = title,
+                body = body,
+                mood = mood,
+                deviceId = manager.getOrCreateDeviceId()
+            )
+            refreshAllInternal()
+            _state.value = _state.value.copy(statusMessage = "خاطره با کلید MEMOIR رمزنگاری شد.")
+        }
+    }
+
+    fun addSyncBoardDoc(title: String, type: SyncBoardDocType, content: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            manager.notesRepo.saveSyncBoardDocument(
+                title = title,
+                type = type,
+                content = content,
+                deviceId = manager.getOrCreateDeviceId()
+            )
+            refreshAllInternal()
+            _state.value = _state.value.copy(statusMessage = "سند ${type.label} رمزنگاری و ذخیره شد.")
+        }
+    }
+
+    fun importExternalFile(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.value = _state.value.copy(busy = true, errorMessage = null)
+            try {
+                val doc = manager.notesRepo.importExternalDocument(uri, manager.getOrCreateDeviceId())
+                refreshAllInternal()
+                _state.value = _state.value.copy(
+                    busy = false,
+                    statusMessage = "فایل «${doc.title}» ایمپورت و رمزنگاری شد."
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(busy = false, errorMessage = e.message)
+            }
+        }
+    }
+
+    fun addBookmark(title: String, url: String, tagsRaw: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val tags = tagsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            manager.bookmarkManager.addBookmark(title, url, tags, manager.getOrCreateDeviceId())
+            refreshAllInternal()
+            _state.value = _state.value.copy(statusMessage = "بوکمارک رمزنگاری شد.")
+        }
+    }
+
+    fun placeCall(number: String) {
+        try {
+            manager.callManager.placeCall(number)
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(errorMessage = "خطا در برقراری تماس: ${e.message}")
+        }
+    }
+
+    fun saveServerConfig(cfg: AllowedServerConfig) {
+        manager.saveServerConfig(cfg)
+        _state.value = _state.value.copy(
+            serverConfig = cfg,
+            statusMessage = "تنظیمات سرور، گالری، AI و فایروال ذخیره شد."
+        )
+    }
+}

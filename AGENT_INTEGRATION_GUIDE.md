@@ -1,0 +1,422 @@
+# MASTER ECOSYSTEM INTEGRATION SPECIFICATION (For AI Agents & Developers)
+
+> **Purpose of this document:** This is the single source of truth for an autonomous coding agent (e.g., Claude, Gemini, Antigravity CLI) or engineer integrating all repositories of the `jklqw` Zero-Knowledge Personal Ecosystem:
+> 1. **`VaultSync Android`** (`ir.jklqw.vaultsync` — this repository)
+> 2. **`calendar-vault`** (Web Calendar & Planner — Vite + React + TypeScript)
+> 3. **`jklqw/MEMOIR`** (Zero-Knowledge Personal Diary — React + TypeScript + NestJS/Postgres)
+> 4. **`SyncBoard`** (Unified Docs / Sheets / Markdown Workspace)
+> 5. **`jklqw/Drive`** (Zero-Knowledge Encrypted Blob Store Backend)
+> 6. **`Website AI Gateway`** (Private Website AI Chat Endpoint consumed by Messenger AI threads)
+>
+> **Golden Rule:** Every single byte of user data (Calendar, Memoir, SyncBoard, Gallery, Contacts, SMS, Call Logs, Bookmarks, AI Chat Threads) MUST be encrypted client-side before touching `Drive`. `Drive` is strictly a **blind, untrusted blob store** — it never receives master keys, subkeys, plaintext metadata, or raw record UUIDs.
+
+---
+
+## 1. System Topology & Data Flow
+
+```text
+┌────────────────────────────────────────────────────────────────────────────┐
+│                           CLIENT DEVICES (TRUSTED)                         │
+│                                                                            │
+│  ┌──────────────────────┐  ┌───────────────────┐  ┌─────────────────────┐ │
+│  │  VaultSync Android   │  │  calendar-vault   │  │  MEMOIR & SyncBoard │ │
+│  │  (Kotlin / Compose)  │  │  (Web React/TS)   │  │  (Web React/TS)     │ │
+│  │  - Phone & Contacts  │  │  - Jalali/Greg    │  │  - Daily Diary      │ │
+│  │  - Messenger (SMS+AI)│  │  - Events/Tasks   │  │  - Docs/Sheets/MD   │ │
+│  │  - Notes & Gallery   │  │  - Memoir Bridge  │  └──────────┬──────────┘ │
+│  │  - VPN Firewall      │  └─────────┬─────────┘             │            │
+│  └──────────┬───────────┘            │                       │            │
+│             └──────────────┬─────────┴───────────────────────┘            │
+│                            │  ALL clients share:                          │
+│                            │  1. Same Master Passphrase + Vault Salt      │
+│                            │  2. Same HKDF-SHA256 Domain Separation       │
+│                            │  3. Same AES-256-GCM Envelope + AAD Format   │
+│                            │  4. Same HMAC-SHA256 Blinded Drive Filenames │
+└────────────────────────────┼───────────────────────────────┬──────────────┘
+                             │ HTTPS + TLS SPKI Pin          │ HTTPS + TLS SPKI Pin
+                             │ + IP Allowlist + Sig Check    │ + IP Allowlist + Sig Check
+                             ▼                               ▼
+              ┌─────────────────────────────┐  ┌─────────────────────────────┐
+              │       jklqw/Drive API       │  │     Website AI Gateway      │
+              │  (Zero-Knowledge Blob Store)│  │   POST /api/v1/ai/chat      │
+              │  GET/PUT/DELETE /api/v1/    │  │   - Authenticated Bearer    │
+              │       blobs/:blobId         │  │   - Optional X-Server-Sig   │
+              │  - Blind filenames only     │  │   - Stateless or threadId   │
+              │  - ETag / If-Match locking  │  └─────────────────────────────┘
+              │  - X-Server-Signature       │
+              └─────────────────────────────┘
+```
+
+---
+
+## 2. Exact Byte-for-Byte Cryptographic Contract
+
+All clients (Web Crypto API in TypeScript AND Android JCA in Kotlin) MUST match these parameters **byte-for-byte**. Any deviation will cause AES-GCM authentication tag failure across devices.
+
+### 2.1 Master Key Derivation (KDF)
+
+| Parameter | Default (Web + Android Built-in) | Optional Upgrade (MEMOIR Argon2id) |
+|---|---|---|
+| Algorithm | `PBKDF2-HMAC-SHA256` | `Argon2id` (RFC 9106) |
+| Iterations / Cost | `600,000` iterations | e.g., `m=65536 KiB, t=3, p=1` |
+| Salt | `32 bytes` random (`vault_salt_b64`) | `32 bytes` random (`vault_salt_b64`) |
+| Output Length | `32 bytes` (256-bit raw Master Key) | `32 bytes` (256-bit raw Master Key) |
+
+**Agent Instruction for Argon2id Alignment:**
+* On Web (`calendar-vault/src/core/crypto/engine.ts`): implement `MasterKdfProvider` and pass it into `new VaultCryptoEngine(argon2Provider)`.
+* On Android (`app/src/main/java/ir/jklqw/vaultsync/core/crypto/ZeroKnowledgeCrypto.kt`): implement `MasterKdfProvider` and pass it into `ZeroKnowledgeCrypto(argon2Provider)`.
+* **CRITICAL:** All clients syncing to the same `vaultId` MUST use the exact same KDF algorithm, parameters, and `vault_salt_b64`! Store the active KDF descriptor in `vault/bootstrap.json` (unencrypted metadata containing only `vaultId`, `saltBase64`, `kdf`, and `verifier` envelope) so a new device can unlock the existing Drive vault using only the user's Master Passphrase.
+
+### 2.2 HKDF-SHA256 Domain Separation (RFC 5869)
+
+* **Hash:** `SHA-256`
+* **HKDF Salt (UTF-8 literal):** `jklqw-zero-knowledge-ecosystem-v1`
+* **PRK:** `HMAC-SHA256(key = UTF8("jklqw-zero-knowledge-ecosystem-v1"), data = masterKey32Bytes)`
+* **Derived Key Length:** `32 bytes` (256-bit)
+
+| Subsystem / Module | HKDF `info` String (exact UTF-8) | Key Usage | Namespace | Drive Prefix |
+|---|---|---|---|---|
+| Vault Verifier | `ecosystem:vault:verifier:v1` | AES-256-GCM | `verifier` | *(local/bootstrap)* |
+| Drive Sync Manifest | `ecosystem:drive:sync:v1` | AES-256-GCM | `manifest` | `<prefix>/manifest.enc` |
+| Blind Blob Filenames | `ecosystem:drive:blind-id:v1` | HMAC-SHA256 | *(internal)* | `<prefix>/rec_<hex32>.enc` |
+| Calendar & Planner | `ecosystem:calendar:data:v1` | AES-256-GCM | `calendar` | `cal` |
+| MEMOIR Bridge / Diary | `ecosystem:memoir:bridge:v1` | AES-256-GCM | `memoir` | `mem` |
+| SyncBoard (Docs/Sheets/MD) | `ecosystem:syncboard:data:v1` | AES-256-GCM | `syncboard` | `sbd` |
+| AI Chat Threads | `ecosystem:ai-chat:data:v1` | AES-256-GCM | `aichat` | `ai` |
+| Gallery (Photos/Videos) | `ecosystem:gallery:data:v1` | AES-256-GCM | `gallery` | `gal` |
+| Contacts | `ecosystem:contacts:data:v1` | AES-256-GCM | `contacts` | `cnt` |
+| SMS Messages | `ecosystem:sms:data:v1` | AES-256-GCM | `sms` | `sms` |
+| Call Logs & Notes | `ecosystem:calls:data:v1` | AES-256-GCM | `calls` | `call` |
+| Bookmarks | `ecosystem:bookmarks:data:v1` | AES-256-GCM | `bookmarks` | `bmk` |
+
+### 2.3 Blinded Drive Blob ID Formula
+
+Drive servers MUST NEVER see raw record UUIDs. Compute the Drive path deterministically as:
+
+```text
+macBytes = HMAC-SHA256(key = K_blind_id, message = UTF8("record:" + recordId))
+blobId   = "<drivePrefix>/rec_" + lowercaseHex(macBytes).slice(0, 32) + ".enc"
+```
+
+Example for Calendar (`drivePrefix = "cal"`): `cal/rec_9f4b2a...12cd.enc`.
+Manifest path for each module: `<drivePrefix>/manifest.enc` (e.g., `cal/manifest.enc`, `mem/manifest.enc`, `ai/manifest.enc`).
+
+### 2.4 Encrypted Envelope & AAD Format
+
+Every record in local storage (`IndexedDB` / `SQLite`) AND every blob uploaded to `Drive` is UTF-8 JSON matching:
+
+```json
+{
+  "v": 1,
+  "id": "<recordId or 'manifest' or 'vault-verifier'>",
+  "namespace": "<calendar | memoir | syncboard | aichat | gallery | contacts | sms | calls | bookmarks | manifest | verifier>",
+  "iv": "<Base64 without line wraps, 12 random bytes>",
+  "dataType": "<gallery | calendar | contacts | sms | aichat | calls | bookmarks | memoir | syncboard | manifest | verifier>",
+  "ciphertext": "<Base64 without line wraps, AES-256-GCM ciphertext || 16-byte auth tag>",
+  "ciphertextSha256": "<64-hex SHA-256 of raw decoded ciphertext bytes>",
+  "updatedAt": "<ISO-8601 UTC timestamp, e.g. 2026-12-20T16:54:00.000Z>"
+}
+```
+
+* **Cipher:** `AES-256-GCM`, 12-byte random IV per encryption (NEVER reuse an IV), 128-bit (16-byte) authentication tag appended at the end of `ciphertext` (native behavior of both Web Crypto API and Android JCA `AES/GCM/NoPadding`).
+* **AAD (Additional Authenticated Data, UTF-8):**
+  ```text
+  v<v>|<namespace>|<id>
+  ```
+  Example: `v1|calendar|android_cal_42` or `v1|manifest|manifest`.
+
+### 2.5 End-to-End Encrypted SMS Wire Protocol (`[ZK1:...]`)
+
+When two users exchange encrypted SMS directly over cellular networks:
+```text
+key      = SHA-256(UTF8("zk-sms-v1:" + peerSharedSecret))
+iv       = 12 random bytes
+aad      = UTF8("ZK1_SMS")
+ct       = AES-256-GCM-Encrypt(key, iv, aad, UTF8(plaintext))
+wireBody = "[ZK1:" + Base64NoWrap(iv || ct) + "]"
+```
+
+---
+
+## 3. Canonical Plaintext Record Schemas (Inside `ciphertext`)
+
+Every syncable record MUST include these common synchronization fields:
+
+```json
+{
+  "id": "string (globally unique UUID or deterministic prefixed ID)",
+  "createdAt": "ISO-8601 UTC string",
+  "updatedAt": "ISO-8601 UTC string",
+  "deletedAt": "ISO-8601 UTC string | null (Tombstone for delete propagation)",
+  "rev": 1,
+  "deviceId": "string (e.g., android_a1b2c3d4 or dev_e5f6g7h8)"
+}
+```
+
+### 3.1 Conflict Resolution (Deterministic LWW)
+
+When local and remote versions of `recordId` differ during sync:
+1. Higher `updatedAt` (lexicographical ISO-8601 UTC comparison) wins.
+2. Tie-breaker 1: higher integer `rev` wins.
+3. Tie-breaker 2: lexicographically larger `deviceId` wins.
+4. Deleted records MUST NOT be hard-deleted immediately; set `deletedAt = now()` and increment `rev` so offline devices learn of deletions.
+
+### 3.2 Module Payload Schemas
+
+#### A. Calendar (`namespace: "calendar"`, `prefix: "cal"`) — Shared by `calendar-vault` & Android
+```json
+{
+  "id": "uuid-or-android_cal_123",
+  "kind": "event",
+  "title": "Meeting title",
+  "description": "Optional notes",
+  "dayKey": "2026-12-20",
+  "allDay": false,
+  "startTime": "16:00",
+  "endTime": "17:30",
+  "color": "#6366f1",
+  "tags": ["work"],
+  "recurrence": { "freq": "WEEKLY", "interval": 1, "until": "2027-03-01" },
+  "memoirLinks": [{ "memoirEntryId": "mem_...", "dayKey": "2026-12-20", "relation": "REFLECTION" }],
+  "createdAt": "...", "updatedAt": "...", "deletedAt": null, "rev": 1, "deviceId": "..."
+}
+```
+*(Planner tasks use `"kind": "task"`, `"notes"`, `"dayKey": "YYYY-MM-DD" | null`, `"completed": boolean`, `"priority": 1 | 2 | 3`.)*
+
+#### B. MEMOIR (`namespace: "memoir"`, `prefix: "mem"`) — Shared by `jklqw/MEMOIR`, `calendar-vault`, & Android
+```json
+{
+  "id": "mem_<uuid>",
+  "entryId": "mem_<uuid>",
+  "dayKey": "2026-12-20",
+  "titlePreview": "Title",
+  "excerpt": "First 160 chars...",
+  "body": "Full diary entry text / markdown",
+  "mood": "آرام",
+  "createdAt": "...", "updatedAt": "...", "deletedAt": null, "rev": 1, "deviceId": "..."
+}
+```
+**Cross-App Join Key:** `dayKey` (`YYYY-MM-DD`, always Gregorian ISO regardless of Jalali UI rendering) links Calendar days and MEMOIR diary entries across all clients.
+
+#### C. SyncBoard (`namespace: "syncboard"`, `prefix: "sbd"`) — Docs / Sheets / Markdown
+```json
+{
+  "id": "sbd_<uuid>",
+  "kind": "syncboard_doc",
+  "title": "Budget.csv",
+  "docType": "DOC | SHEET | MARKDOWN | IMPORTED_FILE",
+  "content": "UTF-8 text/CSV/Markdown OR 'base64:<encodedBytes>' for binary files",
+  "mimeType": "text/markdown | text/csv | text/plain | application/octet-stream",
+  "sourceAppHint": "VaultSync | Android SAF Import | SyncBoard Web",
+  "createdAt": "...", "updatedAt": "...", "deletedAt": null, "rev": 1, "deviceId": "..."
+}
+```
+
+#### D. AI Chat Threads (`namespace: "aichat"`, `prefix: "ai"`) — Messenger Isolated AI Chats
+```json
+{
+  "id": "ai_<uuid>",
+  "kind": "ai_chat_thread",
+  "title": "Thread title",
+  "model": "ecosystem-default",
+  "systemPrompt": "Optional system prompt",
+  "messages": [
+    { "id": "msg_<uuid>", "role": "user", "content": "...", "timestampMs": 1797785623000 },
+    { "id": "msg_<uuid>", "role": "assistant", "content": "...", "timestampMs": 1797785625000 }
+  ],
+  "lastMessageAtMs": 1797785625000,
+  "createdAt": "...", "updatedAt": "...", "deletedAt": null, "rev": 3, "deviceId": "..."
+}
+```
+
+#### E. SMS (`namespace: "sms"`, `prefix: "sms"`)
+```json
+{
+  "id": "sms_<id>",
+  "kind": "sms",
+  "address": "+98912...",
+  "body": "Decrypted message text",
+  "isOutgoing": true,
+  "isWireEncrypted": true,
+  "timestampMs": 1797785623000,
+  "createdAt": "...", "updatedAt": "...", "deletedAt": null, "rev": 1, "deviceId": "..."
+}
+```
+
+#### F. Calls (`namespace: "calls"`, `prefix: "call"`)
+```json
+{
+  "id": "call_<id>",
+  "kind": "call_log",
+  "number": "+98912...",
+  "displayName": "Contact Name",
+  "callType": "INCOMING | OUTGOING | MISSED | REJECTED | MANAGED_CALL",
+  "durationSec": 142,
+  "encryptedNote": "Private call note",
+  "timestampMs": 1797785623000,
+  "createdAt": "...", "updatedAt": "...", "deletedAt": null, "rev": 1, "deviceId": "..."
+}
+```
+
+#### G. Contacts (`namespace: "contacts"`, `prefix: "cnt"`), Gallery (`gallery`/`gal`), Bookmarks (`bookmarks`/`bmk`)
+* **Contacts:** `{ id, kind: "contact", displayName, phones: string[], emails: string[], ...syncFields }`
+* **Gallery:** `{ id: "media_<sha256_24>", kind: "gallery_asset", displayName, mimeType, sizeBytes, sha256, capturedAt, inlinePayloadBase64: string | null, ...syncFields }` *(Note for Agent: for large videos > 1.5 MB, extend `GallerySyncCollector` to upload chunked encrypted blobs `gal/chunk_<sha256>_<idx>.enc` referenced by `chunkBlobIds: string[]`.)*
+* **Bookmarks:** `{ id: "bmk_<uuid>", kind: "bookmark", title, url, tags: string[], ...syncFields }`
+
+#### H. Module Sync Manifest (`<prefix>/manifest.enc`, encrypted under `ecosystem:drive:sync:v1`)
+```json
+{
+  "schemaVersion": 1,
+  "vaultId": "vault_<uuid>",
+  "module": "calendar",
+  "updatedAt": "2026-12-20T16:54:00.000Z",
+  "records": {
+    "recordId_1": {
+      "recordId": "recordId_1",
+      "blobId": "cal/rec_a1b2c3...enc",
+      "updatedAt": "2026-12-20T16:50:00.000Z",
+      "rev": 2,
+      "deleted": false
+    }
+  }
+}
+```
+
+---
+
+## 4. Exact Backend REST API Contracts to Implement
+
+### 4.1 `jklqw/Drive` Blob API (With Explicit `X-Vault-Data-Type` & `X-Ciphertext-SHA256` Integrity Check)
+
+All routes require `Authorization: Bearer <token>` and HTTPS.
+Every encrypted upload explicitly declares its **data type** (so Drive can track quotas/categories without reading content) and its **ciphertext SHA-256 hash** (so Drive verifies zero corruption/truncation on ingest AND clients verify zero corruption on download).
+
+| Method | Path | Headers | Request / Response |
+|---|---|---|---|
+| `GET` | `/api/v1/blobs?prefix=<prefix>&dataType=<optional>` | `Authorization` | `200 OK` JSON array: `[{ "blobId": "cal/manifest.enc", "dataType": "calendar", "blobKind": "manifest", "ciphertextSha256": "<64-hex>", "etag": "...", "updatedAt": "...", "sizeBytes": 1234 }]` |
+| `GET` | `/api/v1/blobs/:blobId` *(URL-encoded)* | `Authorization` | `200 OK` raw bytes + `ETag`, `X-Vault-Data-Type`, `X-Ciphertext-SHA256`, `X-Server-Signature` headers, OR `404 Not Found` |
+| `PUT` | `/api/v1/blobs/:blobId` *(URL-encoded)* | `Authorization`, `Content-Type: application/octet-stream`, **`X-Vault-Data-Type`**, **`X-Blob-Kind`** (`record\|manifest\|chunk`), **`X-Ciphertext-SHA256`**, optional `X-Chunk-Index`, `X-Chunk-Total`, optional `If-Match: <etag>` | Server **MUST** verify `SHA256(rawBody) == X-Ciphertext-SHA256` (return `422 Unprocessable Entity` on mismatch!). Returns `200 OK` + new `ETag`; returns `412` on `If-Match` conflict. |
+| `DELETE` | `/api/v1/blobs/:blobId` *(URL-encoded)* | `Authorization`, optional `If-Match: <etag>` | `204 No Content` (or `404`), `412` on ETag mismatch |
+
+**Allowed `X-Vault-Data-Type` Values:**
+`gallery`, `calendar`, `contacts`, `sms`, `aichat`, `calls`, `bookmarks`, `memoir`, `syncboard`.
+
+**Gallery Quality & Chunked Encrypted Media Protocol:**
+- Photos are resized client-side before encryption according to `GalleryQualityPreset` (`ORIGINAL`, `HIGH=2560px/88%`, `BALANCED=1600px/76%`, `DATA_SAVER=1080px/60%`) with optional EXIF/GPS stripping and a 240px encrypted thumbnail (`thumbnailBase64`).
+- Media <= 1 MB is stored inline in the encrypted `gallery` record; media > 1 MB is split into 1 MB chunks encrypted individually (`AAD = v1|gallery_chunk|<sha256_24>_<idx>`) and uploaded to `gal/chunk_<sha256_24>_<idx>.enc` with `X-Vault-Data-Type: gallery`, `X-Blob-Kind: chunk`, `X-Chunk-Index`, and per-chunk `X-Ciphertext-SHA256`.
+
+**Path Traversal Protection on `jklqw/Drive`:**
+Validate `blobId` against strict regex: `^[a-z]{2,8}/(manifest|rec_[0-9a-f]{32}|chunk_[0-9a-f]{24}_[0-9]{1,5})\.enc$`. Reject any `..`, null bytes, or arbitrary paths.
+
+### 4.2 Website AI Gateway API (Required by Android Messenger AI Chat)
+
+| Method | Path | Request Body (JSON) | Response Body (JSON) |
+|---|---|---|---|
+| `POST` | `/api/v1/ai/chat` *(configurable in Drive screen)* | `{ "threadId": "ai_...", "model": "ecosystem-default", "messages": [{ "role": "system" \| "user" \| "assistant", "content": "..." }] }` | `{ "reply": "assistant text", "model": "model-name" }` *(OpenAI format `{ "choices": [{ "message": { "content": "..." } }] }` is also natively parsed!)* |
+
+### 4.3 Cryptographic Server Response Signature Contract
+
+Both `jklqw/Drive` and `Website AI Gateway` should attach these three headers to every HTTP response:
+
+```http
+X-Server-Alg: ECDSA-P256
+X-Server-Timestamp: 2026-12-20T16:54:00.000Z
+X-Server-Signature: <Base64(signature)>
+```
+
+Canonical bytes signed by the server's private key:
+```text
+canonical = UTF8( METHOD + "|" + PATH_WITH_QUERY + "|" + X_SERVER_TIMESTAMP + "|" + lowercaseHex(SHA256(responseBodyBytes)) )
+```
+
+**Reference Node.js / NestJS Middleware (ECDSA-P256):**
+```ts
+import crypto from 'node:crypto';
+
+// Generate keypair once:
+// openssl ecparam -name prime256v1 -genkey -noout -out server_priv.pem
+// openssl ec -in server_priv.pem -pubout -outform DER | base64 -w0   <-- paste into Android app!
+
+export function signResponse(privateKeyPem: string, method: string, path: string, body: Buffer) {
+  const ts = new Date().toISOString();
+  const bodyHash = crypto.createHash('sha256').update(body).digest('hex');
+  const canonical = Buffer.from(`${method.toUpperCase()}|${path}|${ts}|${bodyHash}`, 'utf8');
+  const sig = crypto.sign('sha256', canonical, privateKeyPem).toString('base64');
+  return {
+    'X-Server-Alg': 'ECDSA-P256',
+    'X-Server-Timestamp': ts,
+    'X-Server-Signature': sig,
+  };
+}
+```
+
+### 4.4 Generating TLS SPKI SHA-256 Pin for Android
+
+Run against your production HTTPS certificate:
+```bash
+openssl x509 -in fullchain.pem -pubkey -noout   | openssl pkey -pubin -outform der   | openssl dgst -sha256 -binary   | openssl enc -base64
+```
+Put the resulting Base64 string in **two places**:
+1. `app/src/main/res/xml/network_security_config.xml` (`<pin digest="SHA-256">...</pin>`)
+2. Inside the app's **Drive** tab -> `spkiSha256Pins` (and update `allowedHosts` + `allowedIps`).
+
+---
+
+## 5. Exact Code Map of `vault-sync-android` (Where Agents Should Edit)
+
+| File Path | Responsibility | What an Agent Edits Here |
+|---|---|---|
+| `core/crypto/ZeroKnowledgeCrypto.kt` | PBKDF2/Argon2id KDF, HKDF-SHA256, AES-256-GCM, Blind IDs, `[ZK1]` SMS | Swap `Pbkdf2Sha256KdfProvider` if `MEMOIR` uses Argon2id |
+| `core/crypto/ServerSignatureVerifier.kt` | Verifies `X-Server-Signature` (ECDSA-P256 / Ed25519) | Adjust canonical format only if server changes headers |
+| `core/model/VaultModels.kt` | All 9 `SyncModule` enums, `EncryptedEnvelope`, `SyncManifest`, `AiChatThread`, `MessengerThreadItem` | Add new modules or fields |
+| `core/storage/EncryptedVaultDb.kt` | SQLite ciphertext-only store (`envelopes` + `vault_meta`) | Add migrations if DB schema changes |
+| `core/network/AllowedServerConfig.kt` | Persistent policy for Drive URL, AI URL, Allowed Hosts/IPs, SPKI pins, PubKey | Set production defaults before release build |
+| `core/network/PinnedDriveClient.kt` | 4-barrier pinned HTTPS Drive client + offline `LocalMockDriveTransport` | Adjust `/api/v1/blobs` paths if `jklqw/Drive` differs |
+| `modules/ai/PinnedAiGatewayClient.kt` | 4-barrier pinned HTTPS AI chat client + offline `LocalMockAiGatewayClient` | Adjust JSON request/response if website AI API differs |
+| `modules/ai/AiChatVaultManager.kt` | Independent AI chat threads encrypted in `aichat` namespace | Add streaming SSE or context injection (e.g., Calendar/Memoir RAG) |
+| `firewall/VaultFirewallVpnService.kt` | Kernel-level `VpnService` TUN sink + `protectIfAllowed()` | Keep strict IP allowlist; do NOT bypass for third-party hosts |
+| `core/sync/DriveSyncEngine.kt` | Multi-module LWW + ETag + Blind-ID sync loop | Keep wire-identical to `calendar-vault/src/core/sync/syncEngine.ts` |
+| `modules/calendar/CalendarSyncCollector.kt` | Android `CalendarContract` -> `calendar-vault` JSON schema | Add bidirectional write-back to Android Calendar if desired |
+| `modules/gallery/GallerySyncCollector.kt` | `MediaStore` hashing + encryption | Add chunked upload for >1.5 MB videos |
+| `modules/sms/*` & `modules/calls/*` | `ROLE_SMS` + `ROLE_DIALER` default handlers | Extend MMS attachments or call recording encryption |
+| `modules/notes/NotesAndSyncBoardRepo.kt` | `MEMOIR` + `SyncBoard` (Docs/Sheets/MD) + Android SAF import | Match `SyncBoard` web schema if custom fields exist |
+| `ui/components/FloatingIslandBar.kt` | One UI floating island menu (`Phone`, `Messenger`, `Notes`, `Drive`) | Customize icons/tabs |
+| `ui/screens/PhoneScreen.kt` | One UI grouped Call Log, Keypad, Encrypted Contacts | Customize UI |
+| `ui/screens/MessengerScreen.kt` | Unified SMS + isolated AI Chats feed & compose modal | Add voice/file attachments if needed |
+| `ui/screens/NotesScreen.kt` | MEMOIR, SyncBoard, Calendar, Bookmarks | Add rich Markdown/Sheet editor |
+| `ui/screens/DriveScreen.kt` | 9-module sync, Gallery quality picker, EXIF/Wi-Fi/Auto-lock, Per-App Firewall, Bootstrap Export | Add Bootstrap Import button if needed |
+| `modules/gallery/GalleryMediaProcessor.kt` | Native Android Bitmap resize (`ORIGINAL/HIGH/BALANCED/DATA_SAVER`), EXIF/GPS strip & 240px thumbnail | Add Media3 video transcoding (see `ANTIGRAVITY_HANDOFF.md`) |
+| `modules/contacts/VCardCodec.kt` | RFC 6350/vCard 3.0 `.vcf` export/import (Fossify Contacts / DAVx5 compatible) | Add vCard 4.0 photo embedding if needed |
+| `modules/calendar/ICalCodec.kt` | RFC 5545 iCalendar `.ics` export/import (Fossify Calendar / Etar compatible) | Add RRULE full recurrence export if needed |
+| `modules/calls/T9Matcher.kt` | Smart T9 keypad-to-contact matcher (English + Persian letters) | Customize keypad weights |
+| `core/storage/VaultBootstrapCodec.kt` | `.zkcal.json` encrypted vault bootstrap export/import (wire-compatible with `calendar-vault` Web) | Wire with `GET/PUT /api/v1/vault/bootstrap` |
+| `ANTIGRAVITY_HANDOFF.md` | Remaining local SDK/NDK/cross-repo tasks for Antigravity CLI | Execute sequentially on local dev machine |
+
+---
+
+## 6. Step-by-Step Autonomous Agent Integration Checklist
+
+When coordinating all repos, execute in this exact order:
+
+### Phase 1 — Finalize `jklqw/Drive` Backend
+- [ ] Implement `GET /api/v1/blobs?prefix=`, `GET/PUT/DELETE /api/v1/blobs/:blobId` with strict `blobId` regex validation and `ETag` / `If-Match` (`412`) support.
+- [ ] Add `GET/PUT /api/v1/vault/bootstrap` storing ONLY `{ vaultId, saltBase64, kdf, verifier }` so Android & Web clients derive identical keys on fresh login.
+- [ ] Attach `X-Server-Alg`, `X-Server-Timestamp`, `X-Server-Signature` middleware on all responses.
+- [ ] Deploy behind HTTPS with a fixed IP; extract SPKI SHA-256 pin and X.509 ECDSA-P256 public key.
+
+### Phase 2 — Wire Website AI Gateway
+- [ ] Expose `POST /api/v1/ai/chat` behind the same HTTPS reverse proxy (or dedicated allowlisted host/IP) using the same Bearer auth & response signing middleware.
+- [ ] Verify response returns `{ "reply": "...", "model": "..." }` (or OpenAI `choices[0].message.content`).
+
+### Phase 3 — Unify Web Apps (`calendar-vault`, `jklqw/MEMOIR`, `SyncBoard`)
+- [ ] In `calendar-vault/src/bootstrap.ts`, swap `LocalMockDriveAdapter` -> `HttpDriveAdapter` pointing to `jklqw/Drive`.
+- [ ] Confirm `jklqw/MEMOIR` and `SyncBoard` import the exact same `VaultCryptoEngine` (`HKDF salt = "jklqw-zero-knowledge-ecosystem-v1"`, `AAD = "v1|<namespace>|<id>"`) and write to `mem/` and `sbd/` on `jklqw/Drive`.
+- [ ] If `jklqw/MEMOIR` uses Argon2id, plug the same Argon2id parameters into `MasterKdfProvider` on **both** Web and Android.
+
+### Phase 4 — Configure & Audit `VaultSync Android`
+- [ ] Update `network_security_config.xml` and `AllowedServerConfig` defaults with production `driveBaseUrl`, `aiBaseUrl`, `allowedHosts`, `allowedIps`, `spkiSha256Pins`, and `serverPublicKeyBase64`.
+- [ ] Run `./gradlew assembleRelease` and inspect APK with **Exodus Privacy / ClassyShark3xodus** -> confirm **0 trackers**.
+- [ ] Run on device with **PCAPdroid** / **NetGuard**:
+  1. Verify **0 outbound packets** in offline mock mode.
+  2. Enable **VPN Firewall**, switch to live Drive + AI, run full 9-module sync + send an AI chat message in Messenger -> verify **100% of packets go exclusively to your allowlisted IP(s)** and `TrafficAuditLog` shows `SIGNATURE_OK`.
+- [ ] Cross-device E2EE test: create a Calendar event & Memoir entry on Web (`calendar-vault`) -> Sync -> tap **Sync** on Android -> verify exact plaintext decryption on Android; create an AI chat & SyncBoard doc on Android -> Sync -> verify encrypted blobs appear on Drive with blinded `ai/rec_*.enc` and `sbd/rec_*.enc` filenames.
