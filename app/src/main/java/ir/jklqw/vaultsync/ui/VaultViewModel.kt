@@ -62,6 +62,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import ir.jklqw.vaultsync.core.launcher.DeviceQuickControls
+import ir.jklqw.vaultsync.core.launcher.FocusTimerLogic
+import ir.jklqw.vaultsync.core.launcher.FocusTimerState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 data class SetupReadiness(
@@ -112,7 +117,8 @@ data class VaultUiState(
     val showAppDrawer: Boolean = false,
     val showSpotlightSearch: Boolean = false,
     val launcherPrivacy: LauncherPrivacyConfig = LauncherPrivacyConfig(),
-    val homeResetNonce: Int = 0
+    val homeResetNonce: Int = 0,
+    val focusTimer: FocusTimerState = FocusTimerState()
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -122,6 +128,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private var lastAutoSyncMs: Long = 0L
     @Volatile
     private var autoSyncInFlight: Boolean = false
+    private var focusTickerJob: Job? = null
 
     private val _state = MutableStateFlow(
         VaultUiState(
@@ -331,6 +338,44 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeAppDrawer() {
         _state.value = _state.value.copy(showAppDrawer = false)
+    }
+
+
+    // --- Built-in Focus / Pomodoro Timer (Phase 23-24) ---
+
+    fun startFocusPreset(minutes: Int, label: String) {
+        _state.value = _state.value.copy(
+            focusTimer = FocusTimerLogic.startPreset(_state.value.focusTimer, minutes, label),
+            statusMessage = "Started $minutes-min $label session."
+        )
+        ensureFocusTickerRunning()
+    }
+
+    fun toggleFocusTimer() {
+        val next = FocusTimerLogic.togglePause(_state.value.focusTimer)
+        _state.value = _state.value.copy(focusTimer = next)
+        if (next.isRunning) ensureFocusTickerRunning() else focusTickerJob?.cancel()
+    }
+
+    fun stopFocusTimer() {
+        focusTickerJob?.cancel()
+        _state.value = _state.value.copy(focusTimer = FocusTimerLogic.stop(_state.value.focusTimer))
+    }
+
+    private fun ensureFocusTickerRunning() {
+        focusTickerJob?.cancel()
+        focusTickerJob = viewModelScope.launch {
+            while (_state.value.focusTimer.isActive && _state.value.focusTimer.isRunning) {
+                delay(1_000L)
+                val prev = _state.value.focusTimer
+                val next = FocusTimerLogic.tickOneSecond(prev)
+                val finished = prev.isActive && !next.isActive
+                _state.value = _state.value.copy(
+                    focusTimer = next,
+                    statusMessage = if (finished) "${prev.modeLabel} session completed!" else _state.value.statusMessage
+                )
+            }
+        }
     }
 
     fun openSpotlightSearch() {
@@ -770,6 +815,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun lockVault() {
         manager.lock()
+        DeviceQuickControls.clearVolatileClipboard()
         _state.value = VaultUiState(
             lockState = VaultLockState.LOCKED,
             serverConfig = manager.loadServerConfig(),

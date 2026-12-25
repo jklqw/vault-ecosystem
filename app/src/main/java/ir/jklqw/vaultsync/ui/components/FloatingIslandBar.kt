@@ -133,7 +133,7 @@ fun FloatingIslandBar(
                     .shadow(elevation = 16.dp, shape = RoundedCornerShape(28.dp))
                     .clip(RoundedCornerShape(28.dp))
                     .background(OneUiColors.IslandSurface.copy(alpha = 0.96f))
-                    .border(1.dp, OneUiColors.IslandBorder, RoundedCornerShape(28.dp))
+                    .border(1.dp, OneUiColors.glassBorderBrush(), RoundedCornerShape(28.dp))
                     .pointerInput(navState.activeSection) {
                         detectVerticalDragGestures(
                             onDragEnd = {

@@ -29,7 +29,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.graphics.ImageBitmap
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
+import androidx.compose.ui.graphics.Brush
+import ir.jklqw.vaultsync.core.launcher.FocusTimerState
 import ir.jklqw.vaultsync.core.launcher.HostedAndroidWidgetInfo
+import ir.jklqw.vaultsync.core.launcher.LiveMediaState
+import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
 import ir.jklqw.vaultsync.core.launcher.PackageNotificationBadge
 import ir.jklqw.vaultsync.ui.screens.launcher.AndroidWidgetsHostSection
 import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
@@ -142,7 +146,18 @@ fun OverviewScreen(
     createAndroidWidgetView: (Context, HostedAndroidWidgetInfo) -> AppWidgetHostView? = { _, _ -> null },
     onPickAndroidWidget: () -> Unit = {},
     onCycleAndroidWidgetHeight: (appWidgetId: Int) -> Unit = {},
-    onRemoveAndroidWidget: (appWidgetId: Int) -> Unit = {}
+    onRemoveAndroidWidget: (appWidgetId: Int) -> Unit = {},
+    focusTimer: FocusTimerState = FocusTimerState(),
+    liveMedia: LiveMediaState = LiveMediaState(),
+    torchEnabled: Boolean = false,
+    onStartFocusPreset: (minutes: Int, label: String) -> Unit = { _, _ -> },
+    onToggleFocusTimer: () -> Unit = {},
+    onStopFocusTimer: () -> Unit = {},
+    onMediaPrev: () -> Unit = {},
+    onMediaPlayPause: () -> Unit = {},
+    onMediaNext: () -> Unit = {},
+    onToggleTorch: () -> Unit = {},
+    onToggleFirewall: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var isEditing by remember { mutableStateOf(false) }
@@ -211,10 +226,30 @@ fun OverviewScreen(
         }
     }
 
-    Column(
+    val activeThemeMode = VaultThemeMode.fromStored(state.serverConfig.themeMode)
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(OneUiColors.OledBlack)
+    ) {
+        if (activeThemeMode == VaultThemeMode.DARK || activeThemeMode == VaultThemeMode.LIGHT) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                OneUiColors.AccentPrimary.copy(alpha = if (activeThemeMode == VaultThemeMode.LIGHT) 0.12f else 0.18f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
             .pointerInput(Unit) {
                 detectTransformGestures { _, _, zoom, _ ->
                     if (zoom < 0.84f && !showPageManager) {
@@ -453,7 +488,18 @@ fun OverviewScreen(
                     onSyncNow = onSyncNow,
                     onLockVault = onLockVault,
                     onQuickSaveMemoir = onQuickSaveMemoir,
-                    onQuickAiPrompt = onQuickAiPrompt
+                    onQuickAiPrompt = onQuickAiPrompt,
+                    focusTimer = focusTimer,
+                    liveMedia = liveMedia,
+                    torchEnabled = torchEnabled,
+                    onStartFocusPreset = onStartFocusPreset,
+                    onToggleFocusTimer = onToggleFocusTimer,
+                    onStopFocusTimer = onStopFocusTimer,
+                    onMediaPrev = onMediaPrev,
+                    onMediaPlayPause = onMediaPlayPause,
+                    onMediaNext = onMediaNext,
+                    onToggleTorch = onToggleTorch,
+                    onToggleFirewall = onToggleFirewall
                 )
             }
         }
@@ -535,6 +581,8 @@ fun OverviewScreen(
                 }
             }
         }
+    }
+
     }
 
     if (showPageManager) {

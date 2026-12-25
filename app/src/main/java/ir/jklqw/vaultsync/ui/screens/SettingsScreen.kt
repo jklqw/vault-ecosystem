@@ -61,6 +61,9 @@ import ir.jklqw.vaultsync.core.launcher.LauncherDoubleTapAction
 import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
 import ir.jklqw.vaultsync.core.launcher.LauncherSwipeDownAction
 import ir.jklqw.vaultsync.core.launcher.VaultDockMode
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import ir.jklqw.vaultsync.ui.theme.VaultAccentPreset
 import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
 
 private enum class SettingsCategory(val label: String) {
@@ -128,6 +131,9 @@ fun SettingsScreen(
     var iconShape by remember(cfg) { mutableStateOf(LauncherIconShape.fromStored(cfg.iconShape)) }
     var dockMode by remember(cfg) { mutableStateOf(VaultDockMode.fromStored(cfg.dockMode)) }
     var wallpaperScrim by remember(cfg) { mutableStateOf(cfg.wallpaperScrimAlpha) }
+    var accentPreset by remember(cfg) { mutableStateOf(VaultAccentPreset.fromStored(cfg.accentPreset)) }
+    var nowBarEnabled by remember(cfg) { mutableStateOf(cfg.nowBarEnabled) }
+    var edgePanelEnabled by remember(cfg) { mutableStateOf(cfg.edgePanelEnabled) }
     var showAppRules by remember { mutableStateOf(false) }
 
     val logs by TrafficAuditLog.entries.collectAsState()
@@ -162,7 +168,10 @@ fun SettingsScreen(
         iconShape = iconShape.name,
         wallpaperScrimAlpha = wallpaperScrim,
         dockMode = dockMode.name,
-        dockAppPackages = cfg.dockAppPackages
+        dockAppPackages = cfg.dockAppPackages,
+        accentPreset = accentPreset.name,
+        nowBarEnabled = nowBarEnabled,
+        edgePanelEnabled = edgePanelEnabled
     )
 
     Column(
@@ -414,6 +423,75 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
+                                Text("Accent & Material You Palette:", color = OneUiColors.TextSecondary, fontSize = 11.5.sp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    VaultAccentPreset.entries.forEach { preset ->
+                                        val active = accentPreset == preset
+                                        val dotColor = Color(preset.primaryHex)
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(if (active) dotColor.copy(alpha = 0.24f) else OneUiColors.CardElevated)
+                                                .border(1.dp, if (active) dotColor else OneUiColors.Hairline, RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    accentPreset = preset
+                                                    onSaveConfig(buildConfig().copy(accentPreset = preset.name))
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(dotColor)
+                                            )
+                                            Text(
+                                                text = preset.label,
+                                                color = if (active) OneUiColors.TextPrimary else OneUiColors.TextSecondary,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("One UI Now Bar (Media / Focus / Call)", color = OneUiColors.TextPrimary, fontSize = 12.5.sp)
+                                    Switch(
+                                        checked = nowBarEnabled,
+                                        onCheckedChange = {
+                                            nowBarEnabled = it
+                                            onSaveConfig(buildConfig().copy(nowBarEnabled = it))
+                                        }
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Right-Edge Quick Panel", color = OneUiColors.TextPrimary, fontSize = 12.5.sp)
+                                    Switch(
+                                        checked = edgePanelEnabled,
+                                        onCheckedChange = {
+                                            edgePanelEnabled = it
+                                            onSaveConfig(buildConfig().copy(edgePanelEnabled = it))
+                                        }
+                                    )
+                                }
+
                                 Text("App Icon Shape:", color = OneUiColors.TextSecondary, fontSize = 11.5.sp)
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     LauncherIconShape.entries.forEach { sh ->

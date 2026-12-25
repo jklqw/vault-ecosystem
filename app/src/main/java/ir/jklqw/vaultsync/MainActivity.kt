@@ -75,6 +75,13 @@ import ir.jklqw.vaultsync.ui.screens.PhoneScreen
 import ir.jklqw.vaultsync.ui.screens.UnlockVaultScreen
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 import ir.jklqw.vaultsync.ui.theme.VaultSyncTheme
+import ir.jklqw.vaultsync.core.launcher.DeviceQuickControls
+import ir.jklqw.vaultsync.core.launcher.LiveMediaController
+import ir.jklqw.vaultsync.core.launcher.NowBarPriorityLogic
+import ir.jklqw.vaultsync.modules.calls.VaultInCallService
+import ir.jklqw.vaultsync.ui.components.EdgeQuickPanelOverlay
+import ir.jklqw.vaultsync.ui.components.NowBarPill
+import ir.jklqw.vaultsync.ui.theme.VaultAccentPreset
 import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
 
 class MainActivity : ComponentActivity() {
@@ -185,11 +192,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.state.collectAsState()
             val activeTheme = VaultThemeMode.fromStored(state.serverConfig.themeMode)
-            VaultSyncTheme(themeMode = activeTheme, wallpaperScrimAlpha = state.serverConfig.wallpaperScrimAlpha) {
+            val activeAccent = VaultAccentPreset.fromStored(state.serverConfig.accentPreset)
+            VaultSyncTheme(
+                themeMode = activeTheme,
+                accentPreset = activeAccent,
+                wallpaperScrimAlpha = state.serverConfig.wallpaperScrimAlpha
+            ) {
                 val firewallRunning by VaultFirewallVpnService.isRunning.collectAsState()
                 val notificationBadges by VaultNotificationListenerService.badges.collectAsState()
                 val notifListenerConnected by VaultNotificationListenerService.isConnected.collectAsState()
                 val hostedAndroidWidgets by hostedAndroidWidgetsState
+                val liveMedia by LiveMediaController.mediaState.collectAsState()
+                val torchEnabled by DeviceQuickControls.torchEnabled.collectAsState()
+                val activeCall by VaultInCallService.activeCall.collectAsState()
                 val isVaultLocked = state.lockState != VaultLockState.UNLOCKED
                 val showFullScreenLock = state.lockState == VaultLockState.UNINITIALIZED ||
                     (isVaultLocked && !state.serverConfig.launcherDualModeLock)
@@ -439,6 +454,24 @@ class MainActivity : ComponentActivity() {
                                     onRemoveAndroidWidget = { id ->
                                         widgetHostManager.deleteWidgetId(id)
                                         hostedAndroidWidgetsState.value = widgetHostManager.loadHostedWidgets()
+                                    },
+                                    focusTimer = state.focusTimer,
+                                    liveMedia = liveMedia,
+                                    torchEnabled = torchEnabled,
+                                    onStartFocusPreset = viewModel::startFocusPreset,
+                                    onToggleFocusTimer = viewModel::toggleFocusTimer,
+                                    onStopFocusTimer = viewModel::stopFocusTimer,
+                                    onMediaPrev = { LiveMediaController.skipPrevious(this@MainActivity) },
+                                    onMediaPlayPause = { LiveMediaController.playPause(this@MainActivity) },
+                                    onMediaNext = { LiveMediaController.skipNext(this@MainActivity) },
+                                    onToggleTorch = {
+                                        if (!DeviceQuickControls.toggleTorch(this@MainActivity)) {
+                                            viewModel.reportError("Flashlight unavailable on this device.")
+                                        }
+                                    },
+                                    onToggleFirewall = {
+                                        if (firewallRunning) VaultFirewallVpnService.stop(this@MainActivity)
+                                        else startVpnFirewall(state.serverConfig.firewallModeAllApps)
                                     }
                                 )
                                 PrimarySection.PHONE -> PhoneScreen(
@@ -579,6 +612,83 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        // Samsung One UI 7 Now Bar / Dynamic Live Pill above the Bottom Island
+                        val nowBarActivity = remember(
+                            state.serverConfig.nowBarEnabled,
+                            activeCall,
+                            state.focusTimer,
+                            liveMedia,
+                            state.busy
+                        ) {
+                            if (!state.serverConfig.nowBarEnabled) null
+                            else NowBarPriorityLogic.resolveTopActivity(
+                                activeCallNumber = activeCall?.number,
+                                activeCallState = activeCall?.stateLabel,
+                                focusActive = state.focusTimer.isActive,
+                                focusLabel = state.focusTimer.modeLabel,
+                                focusRemaining = state.focusTimer.formattedRemaining,
+                                focusProgress = state.focusTimer.progress,
+                                focusRunning = state.focusTimer.isRunning,
+                                media = liveMedia,
+                                syncBusy = state.busy
+                            )
+                        }
+                        if (!hideBottomIsland && !state.showAppDrawer && !state.showSpotlightSearch && state.navState.isOverview) {
+                            NowBarPill(
+                                activity = nowBarActivity,
+                                onOpenCall = {
+                                    if (isVaultLocked) {
+                                        pendingSectionAfterUnlock = PrimarySection.PHONE
+                                        quickUnlockReason = "Unlock VaultSync to open Phone"
+                                    } else {
+                                        viewModel.openSection(PrimarySection.PHONE)
+                                    }
+                                },
+                                onToggleFocus = viewModel::toggleFocusTimer,
+                                onStopFocus = viewModel::stopFocusTimer,
+                                onMediaPrev = { LiveMediaController.skipPrevious(this@MainActivity) },
+                                onMediaPlayPause = { LiveMediaController.playPause(this@MainActivity) },
+                                onMediaNext = { LiveMediaController.skipNext(this@MainActivity) },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 74.dp)
+                            )
+                        }
+
+                        // Samsung One UI Right-Edge Quick Panel (when on Launcher Home)
+                        if (state.navState.isOverview && !state.showAppDrawer && !state.showSpotlightSearch) {
+                            EdgeQuickPanelOverlay(
+                                enabled = state.serverConfig.edgePanelEnabled,
+                                quickApps = hybridDockApps + state.launcherApps.filter {
+                                    it.packageName !in state.launcherPrivacy.hiddenPackages &&
+                                        hybridDockApps.none { d -> d.packageName == it.packageName }
+                                }.take(4),
+                                iconShape = activeIconShape,
+                                isVaultLocked = isVaultLocked,
+                                firewallRunning = firewallRunning,
+                                torchEnabled = torchEnabled,
+                                focusTimer = state.focusTimer,
+                                loadIcon = viewModel::loadAppIcon,
+                                onLaunchApp = ::launchAppWithPrivacyGate,
+                                onToggleTorch = {
+                                    if (!DeviceQuickControls.toggleTorch(this@MainActivity)) {
+                                        viewModel.reportError("Flashlight unavailable on this device.")
+                                    }
+                                },
+                                onToggleFirewall = {
+                                    if (firewallRunning) VaultFirewallVpnService.stop(this@MainActivity)
+                                    else startVpnFirewall(state.serverConfig.firewallModeAllApps)
+                                },
+                                onToggleFocus = viewModel::toggleFocusTimer,
+                                onOpenSpotlight = viewModel::openSpotlightSearch,
+                                onLockOrUnlock = {
+                                    if (isVaultLocked) quickUnlockReason = "Unlock VaultSync"
+                                    else viewModel.lockVault()
+                                },
+                                onNotify = viewModel::showStatus
+                            )
+                        }
+
                         FloatingIslandBar(
                             navState = state.navState,
                             hidden = hideBottomIsland || state.showAppDrawer || state.showSpotlightSearch,
@@ -704,6 +814,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.onAppResumed()
+        LiveMediaController.refreshFromSessions(this)
     }
 
     override fun onPause() {

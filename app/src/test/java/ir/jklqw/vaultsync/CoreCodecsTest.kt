@@ -33,6 +33,14 @@ import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
 import ir.jklqw.vaultsync.core.launcher.LauncherStyleLogic
 import ir.jklqw.vaultsync.core.launcher.UniversalSearchEngine
 import ir.jklqw.vaultsync.core.launcher.VaultDockMode
+import ir.jklqw.vaultsync.core.launcher.AppCategory
+import ir.jklqw.vaultsync.core.launcher.AppCategoryEngine
+import ir.jklqw.vaultsync.core.launcher.FocusTimerLogic
+import ir.jklqw.vaultsync.core.launcher.FocusTimerState
+import ir.jklqw.vaultsync.core.launcher.LiveMediaState
+import ir.jklqw.vaultsync.core.launcher.NowBarActivity
+import ir.jklqw.vaultsync.core.launcher.NowBarPriorityLogic
+import ir.jklqw.vaultsync.ui.theme.VaultAccentPreset
 import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
 import java.time.LocalDate
 import java.time.YearMonth
@@ -627,5 +635,35 @@ class CoreCodecsTest {
             maxApps = 4
         )
         assertEquals(listOf("com.music", "org.browser", "com.cam"), dock.map { it.packageName })
+    }
+
+    @Test
+    fun appCategoryEngineFocusTimerNowBarPriorityAndAccentPresetWorkCleanly() {
+        assertEquals(AppCategory.SOCIAL, AppCategoryEngine.classify("org.telegram.messenger", "Telegram"))
+        assertEquals(AppCategory.MEDIA, AppCategoryEngine.classify("com.spotify.music", "Spotify"))
+        assertEquals(AppCategory.WORK, AppCategoryEngine.classify("com.github.android", "GitHub"))
+        assertEquals(AppCategory.GAMES, AppCategoryEngine.classify("com.custom.app", "Chess", AppCategoryEngine.ANDROID_CAT_GAME))
+
+        var timer = FocusTimerLogic.startPreset(FocusTimerState(), minutes = 1, label = "Sprint")
+        assertTrue(timer.isActive && timer.isRunning)
+        assertEquals("01:00", timer.formattedRemaining)
+        timer = FocusTimerLogic.tickOneSecond(timer)
+        assertEquals("00:59", timer.formattedRemaining)
+        timer = FocusTimerLogic.togglePause(timer)
+        assertTrue(!timer.isRunning)
+
+        // Now Bar priority: Call > Focus > Media > Sync
+        val media = LiveMediaState(hasActiveSession = true, isPlaying = true, title = "Nocturne", artist = "Chopin")
+        val callAct = NowBarPriorityLogic.resolveTopActivity("+98912", "ACTIVE", true, "Focus", "20:00", 0.2f, true, media, true)
+        assertTrue(callAct is NowBarActivity.ActiveCall)
+        val focusAct = NowBarPriorityLogic.resolveTopActivity(null, null, true, "Focus", "20:00", 0.2f, true, media, true)
+        assertTrue(focusAct is NowBarActivity.FocusSession)
+        val mediaAct = NowBarPriorityLogic.resolveTopActivity(null, null, false, "Focus", "25:00", 0f, false, media, true)
+        assertTrue(mediaAct is NowBarActivity.PlayingMedia)
+        val syncAct = NowBarPriorityLogic.resolveTopActivity(null, null, false, "Focus", "25:00", 0f, false, LiveMediaState(), true)
+        assertTrue(syncAct is NowBarActivity.SyncingVault)
+
+        assertEquals(VaultAccentPreset.INDIGO_NEBULA, VaultAccentPreset.fromStored("UNKNOWN"))
+        assertEquals(VaultAccentPreset.DYNAMIC_WALLPAPER, VaultAccentPreset.fromStored("DYNAMIC_WALLPAPER"))
     }
 }

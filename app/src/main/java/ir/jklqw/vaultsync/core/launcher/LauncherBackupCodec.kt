@@ -10,7 +10,10 @@ data class LauncherBackupBundle(
     val speedDials: Map<String, String>,
     val iconShape: String = "SQUIRCLE",
     val dockMode: String = "VAULT_ISLAND",
-    val wallpaperScrimAlpha: Float = 0.42f
+    val wallpaperScrimAlpha: Float = 0.42f,
+    val accentPreset: String = "INDIGO_NEBULA",
+    val nowBarEnabled: Boolean = true,
+    val edgePanelEnabled: Boolean = true
 )
 
 /**
@@ -36,6 +39,9 @@ object LauncherBackupCodec {
             .put("iconShape", bundle.iconShape)
             .put("dockMode", bundle.dockMode)
             .put("wallpaperScrimAlpha", bundle.wallpaperScrimAlpha.toDouble())
+            .put("accentPreset", bundle.accentPreset)
+            .put("nowBarEnabled", bundle.nowBarEnabled)
+            .put("edgePanelEnabled", bundle.edgePanelEnabled)
     }
 
     fun decode(obj: JSONObject): LauncherBackupBundle? {
@@ -58,7 +64,10 @@ object LauncherBackupCodec {
             speedDials = speedDials,
             iconShape = obj.optString("iconShape", "SQUIRCLE"),
             dockMode = obj.optString("dockMode", "VAULT_ISLAND"),
-            wallpaperScrimAlpha = obj.optDouble("wallpaperScrimAlpha", 0.42).toFloat().coerceIn(0.15f, 0.88f)
+            wallpaperScrimAlpha = obj.optDouble("wallpaperScrimAlpha", 0.42).toFloat().coerceIn(0.15f, 0.88f),
+            accentPreset = obj.optString("accentPreset", "INDIGO_NEBULA"),
+            nowBarEnabled = obj.optBoolean("nowBarEnabled", true),
+            edgePanelEnabled = obj.optBoolean("edgePanelEnabled", true)
         )
     }
 }

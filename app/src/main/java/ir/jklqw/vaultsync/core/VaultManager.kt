@@ -388,7 +388,10 @@ class VaultManager(private val context: Context) {
                     speedDials = loadSpeedDials(),
                     iconShape = sc.iconShape,
                     dockMode = sc.dockMode,
-                    wallpaperScrimAlpha = sc.wallpaperScrimAlpha
+                    wallpaperScrimAlpha = sc.wallpaperScrimAlpha,
+                    accentPreset = sc.accentPreset,
+                    nowBarEnabled = sc.nowBarEnabled,
+                    edgePanelEnabled = sc.edgePanelEnabled
                 )
             )
                 .put("createdAt", now)
@@ -422,7 +425,10 @@ class VaultManager(private val context: Context) {
                 curCfg.copy(
                     iconShape = bundle.iconShape,
                     dockMode = bundle.dockMode,
-                    wallpaperScrimAlpha = bundle.wallpaperScrimAlpha
+                    wallpaperScrimAlpha = bundle.wallpaperScrimAlpha,
+                    accentPreset = bundle.accentPreset,
+                    nowBarEnabled = bundle.nowBarEnabled,
+                    edgePanelEnabled = bundle.edgePanelEnabled
                 )
             )
             true
