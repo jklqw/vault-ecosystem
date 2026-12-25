@@ -64,6 +64,8 @@ import ir.jklqw.vaultsync.core.model.SyncBoardDocType
 import ir.jklqw.vaultsync.core.model.SyncBoardDocument
 import ir.jklqw.vaultsync.core.model.VaultDriveFolder
 import ir.jklqw.vaultsync.ui.screens.EmptyOneUiCard
+import ir.jklqw.vaultsync.ui.components.D2IconGlyph
+import ir.jklqw.vaultsync.ui.components.D2VectorIcon
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 
 /**
@@ -449,7 +451,7 @@ fun DriveFileManagerView(
                                                 .background(Color(0xFFF59E0B).copy(alpha = 0.18f)),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text("DIR", color = Color(0xFFF59E0B), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            D2VectorIcon(D2IconGlyph.FOLDER, Color(0xFFF59E0B), size = 20.dp)
                                         }
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {

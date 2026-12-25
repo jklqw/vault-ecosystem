@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,12 +50,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.jklqw.vaultsync.core.drive.DeviceStorageSummary
 import ir.jklqw.vaultsync.core.drive.LocalFileItem
 import ir.jklqw.vaultsync.core.drive.LocalStorageLogic
 import ir.jklqw.vaultsync.core.drive.LocalStorageRepository
 import ir.jklqw.vaultsync.core.model.SyncBoardDocument
 import ir.jklqw.vaultsync.core.model.VaultDriveFolder
+import ir.jklqw.vaultsync.ui.components.D2IconGlyph
+import ir.jklqw.vaultsync.ui.components.D2VectorIcon
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private enum class MyFilesDestination {
@@ -63,12 +70,9 @@ private enum class MyFilesDestination {
 }
 
 /**
- * Samsung One UI 7 "My Files"-inspired Drive & Phone Storage Hub:
- * - Home: Vibrant 2×3 Categories Grid (Images, Videos, Audio, Documents, Downloads, Encrypted Vault)
- *   + Storage Locations (Internal Storage `/storage/emulated/0` with live StatFs bar + Zero-Knowledge Vault Drive)
- * - Internal Storage Browser: Browse real phone root directory with Breadcrumbs, Search, New Folder,
- *   Open with System (`FileProvider`), Delete, and 1-tap "Encrypt → Vault"
- * - Vault Drive: Full Encrypted Zero-Knowledge File Manager (`DriveFileManagerView`)
+ * Samsung One UI 7 "My Files" Drive & Phone Storage Hub (Async IO + D2Studio Minimalist Vector Icons):
+ * - Zero main-thread disk I/O (opening folders is instant via Dispatchers.IO + LRU cache)
+ * - Proper minimalist vector icons for every category, storage device, folder & file type
  */
 @Composable
 fun SamsungMyFilesView(
@@ -100,11 +104,39 @@ fun SamsungMyFilesView(
     var showNewLocalFolderDialog by remember { mutableStateOf(false) }
     var fileActionTarget by remember { mutableStateOf<LocalFileItem?>(null) }
 
-    val hasStorageAccess = remember(localRefreshNonce, destination) {
-        LocalStorageRepository.hasFullStorageAccess(context)
+    var hasStorageAccess by remember { mutableStateOf(LocalStorageRepository.hasFullStorageAccess(context)) }
+    var storageSummary by remember { mutableStateOf(DeviceStorageSummary(rootPath, 0L, 0L, 0L)) }
+    var rawLocalEntries by remember { mutableStateOf<List<LocalFileItem>>(emptyList()) }
+    var isLoadingFolder by remember { mutableStateOf(false) }
+
+    // Async StatFs load on IO thread
+    LaunchedEffect(destination, localRefreshNonce) {
+        hasStorageAccess = LocalStorageRepository.hasFullStorageAccess(context)
+        storageSummary = withContext(Dispatchers.IO) {
+            LocalStorageRepository.readStorageSummary()
+        }
     }
-    val storageSummary = remember(localRefreshNonce, destination) {
-        LocalStorageRepository.readStorageSummary()
+
+    // Async non-blocking folder enumeration with instant cache hit
+    LaunchedEffect(destination, currentLocalPath, showHiddenLocal, localRefreshNonce) {
+        if (destination != MyFilesDestination.INTERNAL_STORAGE) return@LaunchedEffect
+        val cached = LocalStorageRepository.getCachedDirectory(currentLocalPath, showHiddenLocal)
+        if (cached != null) {
+            rawLocalEntries = cached
+            isLoadingFolder = false
+        } else {
+            isLoadingFolder = true
+        }
+        val force = localRefreshNonce > 0
+        val loaded = withContext(Dispatchers.IO) {
+            LocalStorageRepository.listDirectoryFast(
+                path = currentLocalPath,
+                showHidden = showHiddenLocal,
+                forceRefresh = force
+            )
+        }
+        rawLocalEntries = loaded
+        isLoadingFolder = false
     }
 
     BackHandler(enabled = destination != MyFilesDestination.HOME) {
@@ -118,11 +150,8 @@ fun SamsungMyFilesView(
                 }
             }
             MyFilesDestination.VAULT_DRIVE -> {
-                if (currentVaultPath != "/") {
-                    onChangeVaultPath("/")
-                } else {
-                    destination = MyFilesDestination.HOME
-                }
+                if (currentVaultPath != "/") onChangeVaultPath("/")
+                else destination = MyFilesDestination.HOME
             }
             MyFilesDestination.HOME -> Unit
         }
@@ -150,15 +179,21 @@ fun SamsungMyFilesView(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TextButton(onClick = { destination = MyFilesDestination.HOME }) {
-                                Text("← My Files Home", color = OneUiColors.AccentPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { destination = MyFilesDestination.HOME }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                D2VectorIcon(D2IconGlyph.ARROW_LEFT, OneUiColors.AccentPrimary, size = 16.dp)
+                                Text("My Files", color = OneUiColors.AccentPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
-                            Text(
-                                text = "Encrypted Vault Drive",
-                                color = OneUiColors.CallOutgoingGreen,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                D2VectorIcon(D2IconGlyph.VAULT_SHIELD, OneUiColors.CallOutgoingGreen, size = 15.dp)
+                                Text("Encrypted Vault", color = OneUiColors.CallOutgoingGreen, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -166,10 +201,9 @@ fun SamsungMyFilesView(
         }
 
         MyFilesDestination.INTERNAL_STORAGE -> {
-            val entries = remember(currentLocalPath, localRefreshNonce, showHiddenLocal, localSearchQuery) {
-                val all = LocalStorageRepository.listDirectory(currentLocalPath, showHidden = showHiddenLocal)
-                if (localSearchQuery.isBlank()) all
-                else all.filter { it.name.contains(localSearchQuery, ignoreCase = true) }
+            val entries = remember(rawLocalEntries, localSearchQuery) {
+                if (localSearchQuery.isBlank()) rawLocalEntries
+                else rawLocalEntries.filter { it.name.contains(localSearchQuery, ignoreCase = true) }
             }
             val crumbs = remember(rootPath, currentLocalPath) {
                 LocalStorageLogic.buildBreadcrumbs(rootPath, currentLocalPath)
@@ -180,7 +214,7 @@ fun SamsungMyFilesView(
                     .fillMaxSize()
                     .background(OneUiColors.OledBlack),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 120.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item { topBarContent() }
 
@@ -190,17 +224,28 @@ fun SamsungMyFilesView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { destination = MyFilesDestination.HOME }) {
-                            Text("← My Files", color = OneUiColors.AccentPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { destination = MyFilesDestination.HOME }
+                                .padding(horizontal = 6.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            D2VectorIcon(D2IconGlyph.ARROW_LEFT, OneUiColors.AccentPrimary, size = 16.dp)
+                            Text("My Files", color = OneUiColors.AccentPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MiniPillBtn(if (showHiddenLocal) "Hidden ON" else "Hidden", OneUiColors.TextSecondary) {
-                                showHiddenLocal = !showHiddenLocal
-                            }
-                            MiniPillBtn("+ Folder", OneUiColors.SimBlue) {
+                            IconActionPill(
+                                glyph = if (showHiddenLocal) D2IconGlyph.EYE else D2IconGlyph.EYE_OFF,
+                                label = "Hidden",
+                                color = if (showHiddenLocal) OneUiColors.AccentPrimary else OneUiColors.TextSecondary
+                            ) { showHiddenLocal = !showHiddenLocal }
+                            IconActionPill(D2IconGlyph.FOLDER_PLUS, "New", OneUiColors.SimBlue) {
                                 showNewLocalFolderDialog = true
                             }
-                            MiniPillBtn("Refresh", OneUiColors.CallOutgoingGreen) {
+                            IconActionPill(D2IconGlyph.REFRESH, "", OneUiColors.CallOutgoingGreen) {
+                                LocalStorageRepository.clearCache(currentLocalPath)
                                 localRefreshNonce += 1
                             }
                         }
@@ -225,10 +270,15 @@ fun SamsungMyFilesView(
                                 fontWeight = if (isLast) FontWeight.Bold else FontWeight.Medium,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { currentLocalPath = c.fullPath }
+                                    .clickable {
+                                        currentLocalPath = c.fullPath
+                                        localSearchQuery = ""
+                                    }
                                     .padding(horizontal = 6.dp, vertical = 3.dp)
                             )
-                            if (!isLast) Text("›", color = OneUiColors.TextSecondary, fontSize = 13.sp)
+                            if (!isLast) {
+                                D2VectorIcon(D2IconGlyph.CHEVRON_RIGHT, OneUiColors.TextSecondary, size = 13.dp)
+                            }
                         }
                     }
                 }
@@ -242,12 +292,14 @@ fun SamsungMyFilesView(
                             .clip(RoundedCornerShape(22.dp))
                             .background(OneUiColors.CardSurface)
                             .border(1.dp, OneUiColors.Hairline, RoundedCornerShape(22.dp))
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        D2VectorIcon(D2IconGlyph.SEARCH, OneUiColors.TextSecondary, size = 16.dp)
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (localSearchQuery.isEmpty()) {
-                                Text("Filter files in this folder...", color = OneUiColors.TextSecondary, fontSize = 13.5.sp)
+                                Text("Search in this folder...", color = OneUiColors.TextSecondary, fontSize = 13.5.sp)
                             }
                             BasicTextField(
                                 value = localSearchQuery,
@@ -294,7 +346,16 @@ fun SamsungMyFilesView(
                     }
                 }
 
-                if (entries.isEmpty()) {
+                if (isLoadingFolder && entries.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(strokeWidth = 2.5.dp, color = OneUiColors.AccentPrimary, modifier = Modifier.size(28.dp))
+                        }
+                    }
+                } else if (entries.isEmpty()) {
                     item {
                         Surface(
                             shape = RoundedCornerShape(24.dp),
@@ -311,6 +372,8 @@ fun SamsungMyFilesView(
                 } else {
                     items(entries, key = { it.absolutePath }) { item ->
                         val tint = Color(item.kind.accentHex)
+                        val glyph = D2IconGlyph.forLocalKind(item.kind)
+                        val dateLabel = remember(item.lastModifiedMs) { LocalStorageLogic.formatModifiedDate(item.lastModifiedMs) }
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = OneUiColors.CardSurface,
@@ -326,7 +389,7 @@ fun SamsungMyFilesView(
                                 }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -334,37 +397,37 @@ fun SamsungMyFilesView(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(RoundedCornerShape(13.dp))
-                                        .background(tint.copy(alpha = 0.2f)),
+                                        .background(tint.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = if (item.isDirectory) "DIR" else item.kind.label.take(3).uppercase(),
-                                        color = tint,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    D2VectorIcon(glyph = glyph, tint = tint, size = 21.dp)
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = item.name,
                                         color = OneUiColors.TextPrimary,
-                                        fontSize = 14.5.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (item.isDirectory) "${item.childCount} items" else LocalStorageLogic.formatBytes(item.sizeBytes),
+                                        text = if (item.isDirectory) {
+                                            if (dateLabel.isNotEmpty()) "Folder • $dateLabel" else "Folder"
+                                        } else {
+                                            val sz = LocalStorageLogic.formatBytes(item.sizeBytes)
+                                            if (dateLabel.isNotEmpty()) "$sz • $dateLabel" else sz
+                                        },
                                         color = OneUiColors.TextSecondary,
-                                        fontSize = 11.5.sp
+                                        fontSize = 11.sp
                                     )
                                 }
                                 if (!item.isDirectory) {
-                                    MiniPillBtn("Encrypt", OneUiColors.CallOutgoingGreen) {
+                                    IconActionPill(D2IconGlyph.LOCK, "Encrypt", OneUiColors.CallOutgoingGreen) {
                                         onEncryptLocalFileToVault(File(item.absolutePath), currentVaultPath)
                                     }
                                 } else {
-                                    Text("›", color = OneUiColors.TextSecondary, fontSize = 18.sp)
+                                    D2VectorIcon(D2IconGlyph.CHEVRON_RIGHT, OneUiColors.TextSecondary, size = 16.dp)
                                 }
                             }
                         }
@@ -374,7 +437,7 @@ fun SamsungMyFilesView(
         }
 
         // ====================================================================
-        // SAMSUNG ONE UI 7 "MY FILES" HOME HUB
+        // SAMSUNG ONE UI 7 "MY FILES" HOME HUB (with D2Studio Minimalist Icons)
         // ====================================================================
         MyFilesDestination.HOME -> {
             LazyColumn(
@@ -384,10 +447,9 @@ fun SamsungMyFilesView(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Drive-Exclusive Top Account Bar
                 item { topBarContent() }
 
-                // Samsung My Files Category Grid (2 rows × 3 glass cards)
+                // Samsung My Files Category Grid (2 rows × 3 glass cards with crisp D2 vector icons)
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
@@ -409,29 +471,29 @@ fun SamsungMyFilesView(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    MyFilesCategoryTile("Images", "$galleryCount vault", Color(0xFF34C759), Modifier.weight(1f)) {
+                                    MyFilesCategoryTile(D2IconGlyph.IMAGE, "Images", "$galleryCount vault", Color(0xFF34C759), Modifier.weight(1f)) {
                                         currentLocalPath = LocalStorageRepository.quickCategoryPath("dcim")
                                         destination = MyFilesDestination.INTERNAL_STORAGE
                                     }
-                                    MyFilesCategoryTile("Videos", "Movies", Color(0xFFA855F7), Modifier.weight(1f)) {
+                                    MyFilesCategoryTile(D2IconGlyph.VIDEO, "Videos", "Movies", Color(0xFFA855F7), Modifier.weight(1f)) {
                                         currentLocalPath = LocalStorageRepository.quickCategoryPath("videos")
                                         destination = MyFilesDestination.INTERNAL_STORAGE
                                     }
-                                    MyFilesCategoryTile("Audio", "Music", Color(0xFFEC407A), Modifier.weight(1f)) {
+                                    MyFilesCategoryTile(D2IconGlyph.AUDIO, "Audio", "Music", Color(0xFFEC407A), Modifier.weight(1f)) {
                                         currentLocalPath = LocalStorageRepository.quickCategoryPath("audio")
                                         destination = MyFilesDestination.INTERNAL_STORAGE
                                     }
                                 }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    MyFilesCategoryTile("Documents", "Docs", Color(0xFF3B82F6), Modifier.weight(1f)) {
+                                    MyFilesCategoryTile(D2IconGlyph.DOCUMENT, "Documents", "Docs", Color(0xFF3B82F6), Modifier.weight(1f)) {
                                         currentLocalPath = LocalStorageRepository.quickCategoryPath("documents")
                                         destination = MyFilesDestination.INTERNAL_STORAGE
                                     }
-                                    MyFilesCategoryTile("Downloads", "Local", Color(0xFFF59E0B), Modifier.weight(1f)) {
+                                    MyFilesCategoryTile(D2IconGlyph.DOWNLOAD, "Downloads", "Local", Color(0xFFF59E0B), Modifier.weight(1f)) {
                                         currentLocalPath = LocalStorageRepository.quickCategoryPath("downloads")
                                         destination = MyFilesDestination.INTERNAL_STORAGE
                                     }
-                                    MyFilesCategoryTile("Vault", "${files.size} files", Color(0xFF06B6D4), Modifier.weight(1f)) {
+                                    MyFilesCategoryTile(D2IconGlyph.VAULT_SHIELD, "Vault", "${files.size} files", Color(0xFF06B6D4), Modifier.weight(1f)) {
                                         destination = MyFilesDestination.VAULT_DRIVE
                                     }
                                 }
@@ -440,7 +502,7 @@ fun SamsungMyFilesView(
                     }
                 }
 
-                // Storage Locations Section (Internal Storage + Encrypted Vault Drive)
+                // Storage Locations Section
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
@@ -466,11 +528,7 @@ fun SamsungMyFilesView(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(OneUiColors.SimBlue.copy(alpha = 0.14f), Color.Transparent)
-                                        )
-                                    )
+                                    .background(Brush.horizontalGradient(listOf(OneUiColors.SimBlue.copy(alpha = 0.14f), Color.Transparent)))
                                     .padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -479,18 +537,26 @@ fun SamsungMyFilesView(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Internal Storage", color = OneUiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                        Text(rootPath, color = OneUiColors.TextSecondary, fontSize = 11.5.sp)
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(OneUiColors.SimBlue.copy(alpha = 0.22f))
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("Browse ›", color = OneUiColors.SimBlue, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(OneUiColors.SimBlue.copy(alpha = 0.2f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            D2VectorIcon(D2IconGlyph.SMARTPHONE, OneUiColors.SimBlue, size = 22.dp)
+                                        }
+                                        Column {
+                                            Text("Internal Storage", color = OneUiColors.TextPrimary, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
+                                            Text(rootPath, color = OneUiColors.TextSecondary, fontSize = 11.sp)
+                                        }
                                     }
+                                    D2VectorIcon(D2IconGlyph.CHEVRON_RIGHT, OneUiColors.SimBlue, size = 18.dp)
                                 }
 
                                 Box(
@@ -537,11 +603,7 @@ fun SamsungMyFilesView(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(OneUiColors.CallOutgoingGreen.copy(alpha = 0.14f), Color.Transparent)
-                                        )
-                                    )
+                                    .background(Brush.horizontalGradient(listOf(OneUiColors.CallOutgoingGreen.copy(alpha = 0.14f), Color.Transparent)))
                                     .padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -550,22 +612,30 @@ fun SamsungMyFilesView(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Encrypted Vault Drive", color = OneUiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            text = if (useOfflineMock) "AES-256-GCM • Local Encrypted Vault" else "AES-256-GCM • Pinned E2EE Cloud",
-                                            color = OneUiColors.TextSecondary,
-                                            fontSize = 11.5.sp
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(OneUiColors.CallOutgoingGreen.copy(alpha = 0.22f))
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("Open ›", color = OneUiColors.CallOutgoingGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(OneUiColors.CallOutgoingGreen.copy(alpha = 0.2f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            D2VectorIcon(D2IconGlyph.CLOUD_LOCK, OneUiColors.CallOutgoingGreen, size = 22.dp)
+                                        }
+                                        Column {
+                                            Text("Encrypted Vault Drive", color = OneUiColors.TextPrimary, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = if (useOfflineMock) "AES-256-GCM • Local Encrypted Vault" else "AES-256-GCM • Pinned E2EE Cloud",
+                                                color = OneUiColors.TextSecondary,
+                                                fontSize = 11.sp
+                                            )
+                                        }
                                     }
+                                    D2VectorIcon(D2IconGlyph.CHEVRON_RIGHT, OneUiColors.CallOutgoingGreen, size = 18.dp)
                                 }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("${files.size} encrypted files • ${folders.size} folders", color = OneUiColors.TextPrimary, fontSize = 12.sp)
@@ -574,18 +644,25 @@ fun SamsungMyFilesView(
                             }
                         }
 
-                        // Quick Actions Card
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = { onPickUploadFile(currentVaultPath) },
                                 shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("+ Import File", fontSize = 12.sp) }
+                            ) {
+                                D2VectorIcon(D2IconGlyph.UPLOAD, OneUiColors.TextPrimary, size = 15.dp)
+                                Spacer(Modifier.size(6.dp))
+                                Text("Import File", fontSize = 12.sp)
+                            }
                             OutlinedButton(
                                 onClick = onOpenGalleryTab,
                                 shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Vault Gallery ($galleryCount)", fontSize = 12.sp) }
+                            ) {
+                                D2VectorIcon(D2IconGlyph.GALLERY, OneUiColors.TextPrimary, size = 15.dp)
+                                Spacer(Modifier.size(6.dp))
+                                Text("Gallery ($galleryCount)", fontSize = 12.sp)
+                            }
                         }
                     }
                 }
@@ -648,7 +725,11 @@ fun SamsungMyFilesView(
                             },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
-                        ) { Text("Open", fontSize = 12.sp) }
+                        ) {
+                            D2VectorIcon(D2IconGlyph.EXTERNAL_OPEN, Color.White, size = 15.dp)
+                            Spacer(Modifier.size(5.dp))
+                            Text("Open", fontSize = 12.sp)
+                        }
                         Button(
                             onClick = {
                                 onEncryptLocalFileToVault(File(item.absolutePath), currentVaultPath)
@@ -656,7 +737,11 @@ fun SamsungMyFilesView(
                             },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
-                        ) { Text("Encrypt → Vault", fontSize = 11.5.sp) }
+                        ) {
+                            D2VectorIcon(D2IconGlyph.LOCK, Color.White, size = 15.dp)
+                            Spacer(Modifier.size(5.dp))
+                            Text("Encrypt", fontSize = 12.sp)
+                        }
                     }
                     TextButton(
                         onClick = {
@@ -670,6 +755,8 @@ fun SamsungMyFilesView(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        D2VectorIcon(D2IconGlyph.TRASH, OneUiColors.CallMissedRed, size = 15.dp)
+                        Spacer(Modifier.size(6.dp))
                         Text("Delete from Phone", color = OneUiColors.CallMissedRed, fontSize = 12.sp)
                     }
                 }
@@ -683,6 +770,7 @@ fun SamsungMyFilesView(
 
 @Composable
 private fun MyFilesCategoryTile(
+    glyph: D2IconGlyph,
     title: String,
     subtitle: String,
     color: Color,
@@ -692,21 +780,21 @@ private fun MyFilesCategoryTile(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(color.copy(alpha = 0.13f))
-            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+            .background(color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 14.dp, horizontal = 8.dp),
+            .padding(vertical = 13.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(38.dp)
                 .clip(CircleShape)
-                .background(color.copy(alpha = 0.25f)),
+                .background(color.copy(alpha = 0.20f)),
             contentAlignment = Alignment.Center
         ) {
-            Text(title.take(2).uppercase(), color = color, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+            D2VectorIcon(glyph = glyph, tint = color, size = 20.dp)
         }
         Text(title, color = OneUiColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         Text(subtitle, color = OneUiColors.TextSecondary, fontSize = 10.sp, maxLines = 1)
@@ -714,15 +802,25 @@ private fun MyFilesCategoryTile(
 }
 
 @Composable
-private fun MiniPillBtn(label: String, color: Color, onClick: () -> Unit) {
-    Box(
+private fun IconActionPill(
+    glyph: D2IconGlyph,
+    label: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Row(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(color.copy(alpha = 0.16f))
-            .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+            .background(color.copy(alpha = 0.15f))
+            .border(1.dp, color.copy(alpha = 0.38f), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        D2VectorIcon(glyph = glyph, tint = color, size = 14.dp)
+        if (label.isNotEmpty()) {
+            Text(label, color = color, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
