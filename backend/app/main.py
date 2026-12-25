@@ -10,7 +10,7 @@ from slowapi.errors import RateLimitExceeded
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
-from app.api.v1 import admin, auth, blobs, files, folders, sandbox_homes, shares
+from app.api.v1 import admin, auth, blobs, files, folders, keys, sandbox_homes, shares
 from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.sandbox_auth import SandboxContractError
@@ -139,6 +139,7 @@ app.include_router(shares.router, prefix=settings.API_V1_STR)
 app.include_router(admin.router, prefix=settings.API_V1_STR)
 app.include_router(blobs.router)
 app.include_router(sandbox_homes.router)
+app.include_router(keys.router)
 
 
 @app.get("/health", tags=["system"])
