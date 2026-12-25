@@ -16,6 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.graphics.ImageBitmap
+import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
+import ir.jklqw.vaultsync.ui.screens.launcher.HomeAppPageView
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,7 +98,24 @@ fun OverviewScreen(
     onResizeGadget: (GadgetType, GadgetSize) -> Unit,
     onReorderGadget: (fromType: GadgetType, toType: GadgetType) -> Unit,
     onTogglePrivacyBlur: () -> Unit,
-    onResetDashboard: () -> Unit
+    onResetDashboard: () -> Unit,
+    isVaultLocked: Boolean = false,
+    homeResetNonce: Int = 0,
+    onRequestUnlock: () -> Unit = {},
+    loadAppIcon: (LauncherAppEntry) -> ImageBitmap? = { null },
+    onLaunchApp: (LauncherAppEntry) -> Unit = {},
+    onPinAppToPage: (pageIndex: Int, app: LauncherAppEntry) -> Unit = { _, _ -> },
+    onRemoveHomeItem: (pageIndex: Int, itemId: String) -> Unit = { _, _ -> },
+    onCreateHomeFolder: (pageIndex: Int, title: String) -> Unit = { _, _ -> },
+    onAddAppToHomeFolder: (pageIndex: Int, folderId: String, app: LauncherAppEntry) -> Unit = { _, _, _ -> },
+    onRemoveAppFromHomeFolder: (pageIndex: Int, folderId: String, componentKey: String) -> Unit = { _, _, _ -> },
+    onRenameHomeFolder: (pageIndex: Int, folderId: String, newTitle: String) -> Unit = { _, _, _ -> },
+    onMovePinToHomeFolder: (pageIndex: Int, pinId: String, folderId: String) -> Unit = { _, _, _ -> },
+    onAddHomePage: () -> Unit = {},
+    onRemoveHomePage: (pageIndex: Int) -> Unit = {},
+    onToggleFirewallBypass: (packageName: String) -> Unit = {},
+    onOpenAppInfo: (LauncherAppEntry) -> Unit = {},
+    onOpenAppDrawer: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var isEditing by remember { mutableStateOf(false) }
@@ -149,67 +172,128 @@ fun OverviewScreen(
     val activeProfile = state.accountProfiles.firstOrNull { it.isActive }
         ?: state.accountProfiles.firstOrNull()
 
+    val appPages = state.launcherWorkspace.pages
+    val totalPages = 1 + appPages.size
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { totalPages })
+
+    LaunchedEffect(homeResetNonce) {
+        if (homeResetNonce > 0 && pagerState.currentPage != 0) {
+            pagerState.animateScrollToPage(0)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(OneUiColors.OledBlack)
-            .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Top Account Bar with Privacy Mask & Edit Mode toggle
-        OverviewTopAccountBar(
-            profile = activeProfile,
-            firewallRunning = firewallRunning,
-            busy = state.busy,
-            onOpenAccountMenu = onOpenAccountMenu,
-            extraActions = {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (dashboard.privacyBlurEnabled) OneUiColors.AiAccent.copy(alpha = 0.24f)
-                            else OneUiColors.CardSurface
-                        )
-                        .border(
-                            1.dp,
-                            if (dashboard.privacyBlurEnabled) OneUiColors.AiAccent.copy(alpha = 0.6f)
-                            else OneUiColors.Hairline,
-                            RoundedCornerShape(14.dp)
-                        )
-                        .clickable(onClick = onTogglePrivacyBlur)
-                        .padding(horizontal = 9.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = if (dashboard.privacyBlurEnabled) "Masked" else "Mask",
-                        color = if (dashboard.privacyBlurEnabled) OneUiColors.AiAccent else OneUiColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+        // Shared Top Account Bar + Page Indicator across Launcher Home Pages
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OverviewTopAccountBar(
+                profile = activeProfile,
+                firewallRunning = firewallRunning,
+                busy = state.busy,
+                onOpenAccountMenu = if (isVaultLocked) onRequestUnlock else onOpenAccountMenu,
+                extraActions = {
+                    if (isVaultLocked) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF6366F1))
+                                .clickable(onClick = onRequestUnlock)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("Unlock", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (dashboard.privacyBlurEnabled) OneUiColors.AiAccent.copy(alpha = 0.24f)
+                                    else OneUiColors.CardSurface
+                                )
+                                .border(
+                                    1.dp,
+                                    if (dashboard.privacyBlurEnabled) OneUiColors.AiAccent.copy(alpha = 0.6f)
+                                    else OneUiColors.Hairline,
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable(onClick = onTogglePrivacyBlur)
+                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (dashboard.privacyBlurEnabled) "Masked" else "Mask",
+                                color = if (dashboard.privacyBlurEnabled) OneUiColors.AiAccent else OneUiColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isEditing) Color(0xFF6366F1) else OneUiColors.CardSurface)
-                        .border(
-                            1.dp,
-                            if (isEditing) Color(0xFF6366F1) else OneUiColors.Hairline,
-                            RoundedCornerShape(14.dp)
-                        )
-                        .clickable { isEditing = !isEditing }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = if (isEditing) "Done" else "Edit",
-                        color = if (isEditing) Color.White else OneUiColors.TextPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                    if (pagerState.currentPage == 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isEditing) Color(0xFF6366F1) else OneUiColors.CardSurface)
+                                .border(
+                                    1.dp,
+                                    if (isEditing) Color(0xFF6366F1) else OneUiColors.Hairline,
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable { isEditing = !isEditing }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (isEditing) "Done" else "Edit",
+                                color = if (isEditing) Color.White else OneUiColors.TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            )
+
+            // Crisp Multi-Page Launcher Dots
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(totalPages) { pageIdx ->
+                    val active = pagerState.currentPage == pageIdx
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .width(if (active) 18.dp else 6.dp)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (active) OneUiColors.SimBlue else OneUiColors.Hairline)
                     )
                 }
             }
-        )
+        }
 
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) { pageIdx ->
+            if (pageIdx == 0) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
         // Edit Mode instruction + Add / Reset toolbar
         AnimatedVisibility(visible = isEditing) {
             Surface(
@@ -292,6 +376,8 @@ fun OverviewScreen(
                     allowedCount = allowed,
                     privacyBlur = dashboard.privacyBlurEnabled,
                     interactive = !isEditing,
+                    isVaultLocked = isVaultLocked,
+                    onRequestUnlock = onRequestUnlock,
                     onOpenPhoneTab = onOpenPhoneTab,
                     onOpenMessagesTab = onOpenMessagesTab,
                     onOpenNotesTab = onOpenNotesTab,
@@ -317,6 +403,36 @@ fun OverviewScreen(
                         text = "+ Add widgets (${dashboard.availableToAdd().size} more: CPU, GPU, Sensors…)",
                         color = OneUiColors.TextSecondary,
                         fontSize = 12.sp
+                    )
+                }
+            }
+        }
+                }
+            } else {
+                val appPageIdx = pageIdx - 1
+                val appPage = appPages.getOrNull(appPageIdx)
+                if (appPage != null) {
+                    HomeAppPageView(
+                        page = appPage,
+                        pageIndex = appPageIdx,
+                        canRemovePage = appPages.size > 1,
+                        allApps = state.launcherApps,
+                        firewallRunning = firewallRunning,
+                        firewallBypassPackages = state.serverConfig.firewallBypassPackages,
+                        loadIcon = loadAppIcon,
+                        onLaunchApp = onLaunchApp,
+                        onPinAppToPage = onPinAppToPage,
+                        onRemoveItem = onRemoveHomeItem,
+                        onCreateFolder = onCreateHomeFolder,
+                        onAddAppToFolder = onAddAppToHomeFolder,
+                        onRemoveAppFromFolder = onRemoveAppFromHomeFolder,
+                        onRenameFolder = onRenameHomeFolder,
+                        onMovePinToFolder = onMovePinToHomeFolder,
+                        onAddPage = onAddHomePage,
+                        onRemovePage = onRemoveHomePage,
+                        onToggleFirewallBypass = onToggleFirewallBypass,
+                        onOpenAppInfo = onOpenAppInfo,
+                        onOpenAppDrawer = onOpenAppDrawer
                     )
                 }
             }

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.provider.Telephony
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -47,7 +48,10 @@ import ir.jklqw.vaultsync.firewall.VaultFirewallVpnService
 import ir.jklqw.vaultsync.ui.VaultViewModel
 import ir.jklqw.vaultsync.ui.components.AccountAvatarButton
 import ir.jklqw.vaultsync.ui.components.AccountMenuDialog
+import ir.jklqw.vaultsync.core.launcher.HomeWorkspaceLogic
 import ir.jklqw.vaultsync.ui.components.FloatingIslandBar
+import ir.jklqw.vaultsync.ui.components.QuickUnlockDialog
+import ir.jklqw.vaultsync.ui.screens.launcher.AppDrawerScreen
 import ir.jklqw.vaultsync.ui.navigation.PrimarySection
 import ir.jklqw.vaultsync.ui.screens.OverviewScreen
 import ir.jklqw.vaultsync.ui.screens.SettingsScreen
@@ -117,10 +121,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE
-        )
+        // Dynamic FLAG_SECURE is managed inside setContent based on VaultLockState
 
         handleIncomingIntent(intent)
 
@@ -129,8 +130,19 @@ class MainActivity : ComponentActivity() {
             val activeTheme = VaultThemeMode.fromStored(state.serverConfig.themeMode)
             VaultSyncTheme(themeMode = activeTheme) {
                 val firewallRunning by VaultFirewallVpnService.isRunning.collectAsState()
+                val isVaultLocked = state.lockState != VaultLockState.UNLOCKED
+                val showFullScreenLock = state.lockState == VaultLockState.UNINITIALIZED ||
+                    (isVaultLocked && !state.serverConfig.launcherDualModeLock)
 
-                if (state.lockState != VaultLockState.UNLOCKED) {
+                LaunchedEffect(state.lockState) {
+                    if (state.lockState == VaultLockState.UNLOCKED) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+
+                if (showFullScreenLock) {
                     Surface(modifier = Modifier.fillMaxSize(), color = OneUiColors.OledBlack) {
                         UnlockVaultScreen(
                             lockState = state.lockState,
@@ -149,6 +161,7 @@ class MainActivity : ComponentActivity() {
                             firewallRunning = firewallRunning,
                             onRequestDialerRole = { requestSystemRole(RoleManager.ROLE_DIALER) },
                             onRequestSmsRole = { requestSystemRole(RoleManager.ROLE_SMS) },
+                            onRequestHomeRole = ::requestHomeLauncherRole,
                             onRequestCallsAndContactsPerms = ::requestCallsAndContactsPermissions,
                             onRequestSmsPerms = ::requestSmsPermissions,
                             onRequestMediaPerms = ::requestMediaPermissions,
@@ -178,6 +191,7 @@ class MainActivity : ComponentActivity() {
                             onRequestPermissions = ::requestAllSyncPermissions,
                             onRequestDialerRole = { requestSystemRole(RoleManager.ROLE_DIALER) },
                             onRequestSmsRole = { requestSystemRole(RoleManager.ROLE_SMS) },
+                            onRequestHomeRole = ::requestHomeLauncherRole,
                             onOpenInitialSetup = {
                                 viewModel.closeSettings()
                                 viewModel.openInitialSetup()
@@ -191,6 +205,19 @@ class MainActivity : ComponentActivity() {
                 } else {
                     var hideBottomIsland by remember { mutableStateOf(false) }
                     var showAccountMenu by remember { mutableStateOf(false) }
+                    var quickUnlockReason by remember { mutableStateOf<String?>(null) }
+                    var pendingSectionAfterUnlock by remember { mutableStateOf<PrimarySection?>(null) }
+
+                    LaunchedEffect(state.lockState) {
+                        if (state.lockState == VaultLockState.UNLOCKED && quickUnlockReason != null) {
+                            quickUnlockReason = null
+                            pendingSectionAfterUnlock?.let { target ->
+                                viewModel.openSection(target)
+                                pendingSectionAfterUnlock = null
+                            }
+                        }
+                    }
+
                     val activeProfile = state.accountProfiles.firstOrNull { it.isActive }
                         ?: state.accountProfiles.firstOrNull()
 
@@ -198,14 +225,20 @@ class MainActivity : ComponentActivity() {
                         AccountAvatarButton(
                             profile = activeProfile,
                             firewallRunning = firewallRunning,
-                            onClick = { showAccountMenu = true },
+                            onClick = {
+                                if (isVaultLocked) quickUnlockReason = "Unlock to manage your Vault account & settings"
+                                else showAccountMenu = true
+                            },
                             size = 36.dp
                         )
                     }
 
-                    BackHandler(enabled = !state.navState.isOverview) {
-                        hideBottomIsland = false
-                        viewModel.handleSystemBack()
+                    // As a Home Launcher, Back returns to Overview and never exits Home
+                    BackHandler(enabled = !state.navState.isOverview || state.setupReadiness.isDefaultHome) {
+                        if (!state.navState.isOverview) {
+                            hideBottomIsland = false
+                            viewModel.handleSystemBack()
+                        }
                     }
 
                     // Auto-dismiss transient status banners so they never stick over titles
@@ -264,7 +297,24 @@ class MainActivity : ComponentActivity() {
                                     onResizeGadget = viewModel::setDashboardGadgetSize,
                                     onReorderGadget = viewModel::reorderDashboardGadget,
                                     onTogglePrivacyBlur = viewModel::toggleDashboardPrivacyBlur,
-                                    onResetDashboard = viewModel::resetDashboardLayout
+                                    onResetDashboard = viewModel::resetDashboardLayout,
+                                    isVaultLocked = isVaultLocked,
+                                    homeResetNonce = state.homeResetNonce,
+                                    onRequestUnlock = { quickUnlockReason = "Unlock VaultSync to view encrypted data" },
+                                    loadAppIcon = viewModel::loadAppIcon,
+                                    onLaunchApp = viewModel::launchInstalledApp,
+                                    onPinAppToPage = viewModel::pinAppToHomePage,
+                                    onRemoveHomeItem = viewModel::removeHomeItem,
+                                    onCreateHomeFolder = viewModel::createHomeFolder,
+                                    onAddAppToHomeFolder = viewModel::addAppToHomeFolder,
+                                    onRemoveAppFromHomeFolder = viewModel::removeAppFromHomeFolder,
+                                    onRenameHomeFolder = viewModel::renameHomeFolder,
+                                    onMovePinToHomeFolder = viewModel::movePinToHomeFolder,
+                                    onAddHomePage = viewModel::addHomePage,
+                                    onRemoveHomePage = viewModel::removeHomePage,
+                                    onToggleFirewallBypass = viewModel::toggleFirewallAppBypass,
+                                    onOpenAppInfo = viewModel::openAppInfo,
+                                    onOpenAppDrawer = viewModel::openAppDrawer
                                 )
                                 PrimarySection.PHONE -> PhoneScreen(
                                     state = state,
@@ -406,10 +456,15 @@ class MainActivity : ComponentActivity() {
 
                         FloatingIslandBar(
                             navState = state.navState,
-                            hidden = hideBottomIsland,
+                            hidden = hideBottomIsland || state.showAppDrawer,
                             onSelectPrimary = { target ->
-                                hideBottomIsland = false
-                                viewModel.openSection(target)
+                                if (isVaultLocked) {
+                                    pendingSectionAfterUnlock = target
+                                    quickUnlockReason = "Unlock VaultSync to open ${target.label}"
+                                } else {
+                                    hideBottomIsland = false
+                                    viewModel.openSection(target)
+                                }
                             },
                             onReturnToOverview = {
                                 hideBottomIsland = false
@@ -419,8 +474,46 @@ class MainActivity : ComponentActivity() {
                             onSelectMessagesTab = viewModel::selectMessagesSubTab,
                             onSelectNotesTab = viewModel::selectNotesSubTab,
                             onSelectDriveTab = viewModel::selectDriveSubTab,
+                            onOpenAppDrawer = viewModel::openAppDrawer,
+                            isVaultLocked = isVaultLocked,
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
+
+                        if (state.showAppDrawer) {
+                            val pinnedKeys = remember(state.launcherWorkspace) {
+                                HomeWorkspaceLogic.allPinnedKeys(state.launcherWorkspace)
+                            }
+                            AppDrawerScreen(
+                                apps = state.launcherApps,
+                                columns = state.serverConfig.drawerColumns,
+                                pinnedKeys = pinnedKeys,
+                                firewallRunning = firewallRunning,
+                                firewallBypassPackages = state.serverConfig.firewallBypassPackages,
+                                loadIcon = viewModel::loadAppIcon,
+                                loadShortcuts = viewModel::loadAppShortcuts,
+                                onLaunchApp = viewModel::launchInstalledApp,
+                                onLaunchShortcut = viewModel::launchAppShortcut,
+                                onPinToHome = { app -> viewModel.pinAppToHomePage(0, app) },
+                                onToggleFirewallBypass = viewModel::toggleFirewallAppBypass,
+                                onOpenAppInfo = viewModel::openAppInfo,
+                                onUninstallApp = viewModel::requestUninstallApp,
+                                onClose = viewModel::closeAppDrawer
+                            )
+                        }
+
+                        quickUnlockReason?.let { reason ->
+                            QuickUnlockDialog(
+                                reason = reason,
+                                busy = state.busy,
+                                errorMessage = state.errorMessage,
+                                onUnlock = viewModel::unlockVault,
+                                onDismiss = {
+                                    quickUnlockReason = null
+                                    pendingSectionAfterUnlock = null
+                                    viewModel.clearBanner()
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -448,6 +541,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            viewModel.onHomeButtonPressed()
+            return
+        }
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             if (!sharedText.isNullOrBlank() && (sharedText.startsWith("http://") || sharedText.startsWith("https://"))) {
@@ -463,6 +560,19 @@ class MainActivity : ComponentActivity() {
             vpnConsentLauncher.launch(prepareIntent)
         } else {
             VaultFirewallVpnService.start(this, allAppsMode)
+        }
+    }
+
+    private fun requestHomeLauncherRole() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val rm = getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                return
+            }
+        }
+        runCatching {
+            roleLauncher.launch(Intent(Settings.ACTION_HOME_SETTINGS))
         }
     }
 

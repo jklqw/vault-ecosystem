@@ -22,6 +22,9 @@ import ir.jklqw.vaultsync.core.model.OverviewDashboardConfig
 import ir.jklqw.vaultsync.core.model.MessagesMetaState
 import ir.jklqw.vaultsync.core.storage.DashboardPrefsStore
 import ir.jklqw.vaultsync.core.storage.MessagesMetaStore
+import ir.jklqw.vaultsync.core.launcher.InstalledAppsRepository
+import ir.jklqw.vaultsync.core.launcher.LauncherWorkspaceConfig
+import ir.jklqw.vaultsync.core.storage.LauncherWorkspaceStore
 import ir.jklqw.vaultsync.core.storage.PhonePrefsStore
 import ir.jklqw.vaultsync.core.storage.EncryptedVaultDb
 import ir.jklqw.vaultsync.core.storage.VaultBootstrapCodec
@@ -58,6 +61,8 @@ class VaultManager(private val context: Context) {
     val dashboardPrefsStore = DashboardPrefsStore(context)
     val messagesMetaStore = MessagesMetaStore(context)
     val phonePrefsStore = PhonePrefsStore(context)
+    val launcherWorkspaceStore = LauncherWorkspaceStore(context)
+    val installedAppsRepo = InstalledAppsRepository(context)
 
     private val localMockTransport = LocalMockDriveTransport(context)
     private val pinnedHttpsTransport = PinnedHttpsDriveTransport { serverConfigStore.load() }
@@ -348,6 +353,9 @@ class VaultManager(private val context: Context) {
 
     fun loadSpeedDials(): Map<String, String> = phonePrefsStore.loadSpeedDials()
     fun saveSpeedDials(map: Map<String, String>) = phonePrefsStore.saveSpeedDials(map)
+
+    fun loadLauncherWorkspace(): LauncherWorkspaceConfig = launcherWorkspaceStore.load()
+    fun saveLauncherWorkspace(cfg: LauncherWorkspaceConfig) = launcherWorkspaceStore.save(cfg)
 
     companion object {
         private const val META_SALT = "vault_salt_b64"

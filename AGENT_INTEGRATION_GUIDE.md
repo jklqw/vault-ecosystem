@@ -399,7 +399,11 @@ Put the resulting Base64 string in **two places**:
 | `core/model/PhoneFossifyModels.kt` & `core/storage/PhonePrefsStore.kt` | Fossify Phone logic (smart consecutive call collapsing, call filters, alphabetical contacts, Favorites) | Add speed-dial slot numbers |
 | `ui/screens/phone/*` (`PhoneKeypadOneUi`, `PhoneRecentsOneUi`, `PhoneContactsOneUi`, `PhoneComponents`) & `PhoneScreen.kt` | Full Samsung One UI Phone App (`Keypad | Recents | Contacts`): expandable inline call & contact drawers, swipe right-to-call / left-to-SMS, T9 + Speed Dial, My Profile + Favorites + A–Z quick scrubber | Extend live InCall audio routing |
 | `core/model/WorkspaceModels.kt` & `ui/screens/NotesScreen.kt` | Workspace Hub: Memoir w/ mood chips, SyncBoard w/ Markdown preview, Fossify-style Calendar Month Grid + Agenda, Tag-filtered Bookmarks | Add bidirectional Android Calendar write-back if desired |
-| `ui/theme/Theme.kt` | Dynamic `VaultThemeMode` (`AMOLED`, `DARK`, `LIGHT`) persisted in `AllowedServerConfig` | Add Material You dynamic colors on Android 12+ if desired |
+| `ui/theme/Theme.kt` | Dynamic `VaultThemeMode` (`AMOLED`, `DARK`, `LIGHT`, `WALLPAPER` frosted glass) persisted in `AllowedServerConfig` | Add Material You dynamic colors on Android 12+ if desired |
+| `core/launcher/LauncherModels.kt` & `InstalledAppsRepository.kt` | Native Android `LauncherApps` multi-profile repository, live package callbacks, LRU icon cache, local usage stats & Shortcuts | Wire hidden/locked app filters in Phase 17 |
+| `core/launcher/HomeWorkspaceModels.kt` & `core/storage/LauncherWorkspaceStore.kt` | Multi-page launcher workspace (`HomeAppPage`, `HomeItem.AppPin`, `HomeItem.AppFolder`) & JSON persistence | Sync workspace layout via Drive in Phase 18 |
+| `ui/screens/launcher/AppDrawerScreen.kt` & `HomeAppPagesView.kt` | Full 4/5-column App Drawer (A–Z scrubber, Frequent row, Long-Press Shortcuts/Pin/Firewall) + Multi-page Pinned Apps & One UI Folders | Add Universal Search & AppWidgetHost in Phases 16–18 |
+| `ui/components/QuickUnlockDialog.kt` | Dual-Mode Launcher unlock modal keeping everyday apps usable while Vault stays encrypted | Add Android BiometricPrompt option if desired |
 | `modules/gallery/GalleryMediaProcessor.kt` | Native Android Bitmap resize (`ORIGINAL/HIGH/BALANCED/DATA_SAVER`), EXIF/GPS strip & 240px thumbnail | Add Media3 video transcoding (see `ANTIGRAVITY_HANDOFF.md`) |
 | `modules/contacts/VCardCodec.kt` | RFC 6350/vCard 3.0 `.vcf` export/import (Fossify Contacts / DAVx5 compatible) | Add vCard 4.0 photo embedding if needed |
 | `modules/calendar/ICalCodec.kt` | RFC 5545 iCalendar `.ics` export/import (Fossify Calendar / Etar compatible) | Add RRULE full recurrence export if needed |
@@ -454,3 +458,11 @@ When coordinating all repos, execute in this exact order:
 - [x] **Phase 10 — Direct Hand Drag-to-Move & Drag-to-Resize Bento Grid** (`DraggableBentoGrid.kt`, `BentoPlacementEngine`, 4 sizes `1×1|2×1|1×2|2×2`, ghost snap preview, categorized catalog)
 - [x] **Phase 11 — Full Samsung One UI Phone App Redesign** (`PhoneKeypadOneUi.kt`, `PhoneRecentsOneUi.kt`, `PhoneContactsOneUi.kt`, `PhoneComponents.kt`: `Keypad | Recents | Contacts`, inline expandable drawers, swipe right-to-call / left-to-SMS, Speed Dial 2–9, `+ Add to contacts`, My Profile + Favorites + A–Z right-edge scrubber)
 - [x] **Phase 12 — Remove Separate AI Part in Messages** (`MessagesSubTab = All | Unread | Archive`, unified inbox & `New conversation` search with zero separate AI tabs, headers, or badges)
+
+### Phase 13–18 Android Home Launcher Roadmap
+- [x] **Phase 13 — Home Launcher Foundation, Wallpaper Mode & Dual-Mode Lock** (`CATEGORY_HOME`, `QUERY_ALL_PACKAGES`, `ROLE_HOME`, `VaultThemeMode.WALLPAPER`, dynamic `FLAG_SECURE`, `QuickUnlockDialog`)
+- [x] **Phase 14 — LauncherApps Engine & Full App Drawer** (`InstalledAppsRepository.kt`, LRU icon cache, Work Profile support, `AppDrawerScreen.kt` with A–Z scrubber, Frequent strip & Long-Press Firewall/Pin/Shortcuts menu)
+- [x] **Phase 15 — Multi-Page Launcher Home, Pinned Apps & App Folders** (`HomeWorkspaceModels.kt`, `LauncherWorkspaceStore.kt`, `HorizontalPager` in `OverviewScreen`, `HomeAppPagesView.kt` with 2×2 folder preview & folder modal, App Drawer button + swipe-up on `FloatingIslandBar`)
+- [ ] **Phase 16 — Universal Zero-Knowledge Search (Spotlight) & Launcher Gestures**
+- [ ] **Phase 17 — Launcher Privacy Suite (Encrypted Hidden Apps, Per-App Vault Lock & Optional Local Notification Dots)**
+- [ ] **Phase 18 — Android `AppWidgetHost`, Encrypted Layout Backup Sync & Final Launcher Polish**

@@ -17,6 +17,11 @@ import ir.jklqw.vaultsync.core.model.SyncBoardDocument
 import ir.jklqw.vaultsync.core.model.BookmarkItem
 import ir.jklqw.vaultsync.core.model.VaultDriveFolder
 import ir.jklqw.vaultsync.core.model.WorkspaceLogic
+import ir.jklqw.vaultsync.core.launcher.HomeItem
+import ir.jklqw.vaultsync.core.launcher.HomeWorkspaceLogic
+import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
+import ir.jklqw.vaultsync.core.launcher.LauncherAppsLogic
+import ir.jklqw.vaultsync.core.launcher.LauncherWorkspaceConfig
 import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
 import java.time.LocalDate
 import java.time.YearMonth
@@ -437,5 +442,48 @@ class CoreCodecsTest {
         assertEquals(2, all.size)
         val unread = MessagesFossifyLogic.filterAndSortThreads(listOf(sms, model), meta, MessagesSubTab.UNREAD, "")
         assertEquals(listOf(model.threadKey), unread.map { it.threadKey })
+    }
+
+    @Test
+    fun launcherAppsLogicFiltersRanksAndGroupsAlphabetically() {
+        val apps = listOf(
+            LauncherAppEntry("org.mozilla.firefox", ".App", "Firefox", launchCount = 5, lastLaunchedMs = 2000L),
+            LauncherAppEntry("com.android.camera", ".Cam", "Camera", launchCount = 12, lastLaunchedMs = 1500L),
+            LauncherAppEntry("com.secret.bank", ".Bank", "Bank", launchCount = 1, lastLaunchedMs = 1000L)
+        )
+        assertEquals(listOf("Camera", "Firefox"), LauncherAppsLogic.frequentApps(apps, hiddenPackages = setOf("com.secret.bank"), limit = 2).map { it.label })
+        assertEquals(listOf("Firefox"), LauncherAppsLogic.filterApps(apps, "fir").map { it.label })
+        assertTrue(LauncherAppsLogic.filterApps(apps, "", hiddenPackages = setOf("com.secret.bank")).none { it.packageName == "com.secret.bank" })
+        val grouped = LauncherAppsLogic.groupAlphabetically(apps)
+        assertEquals(listOf("B", "C", "F"), grouped.keys.toList())
+    }
+
+    @Test
+    fun homeWorkspaceLogicSupportsMultiPagePinningAndFolders() {
+        var ws = LauncherWorkspaceConfig.defaultConfig()
+        assertEquals(1, ws.pages.size)
+
+        val cam = LauncherAppEntry("com.android.camera", ".Cam", "Camera")
+        val maps = LauncherAppEntry("org.osmand", ".Maps", "OsmAnd")
+
+        ws = HomeWorkspaceLogic.pinApp(ws, 0, cam)
+        assertTrue(cam.componentKey in HomeWorkspaceLogic.allPinnedKeys(ws))
+
+        ws = HomeWorkspaceLogic.createFolder(ws, 0, "Travel", initialApp = maps)
+        val folder = ws.pages[0].items.filterIsInstance<HomeItem.AppFolder>().first()
+        assertEquals("Travel", folder.title)
+        assertEquals(1, folder.apps.size)
+
+        val camPin = ws.pages[0].items.filterIsInstance<HomeItem.AppPin>().first()
+        ws = HomeWorkspaceLogic.movePinIntoFolder(ws, 0, camPin.id, folder.id)
+        val updatedFolder = ws.pages[0].items.filterIsInstance<HomeItem.AppFolder>().first()
+        assertEquals(2, updatedFolder.apps.size)
+
+        ws = HomeWorkspaceLogic.addPage(ws, "Work")
+        assertEquals(2, ws.pages.size)
+        ws = HomeWorkspaceLogic.removePage(ws, 1)
+        assertEquals(1, ws.pages.size)
+
+        assertEquals(VaultThemeMode.WALLPAPER, VaultThemeMode.fromStored("WALLPAPER"))
     }
 }

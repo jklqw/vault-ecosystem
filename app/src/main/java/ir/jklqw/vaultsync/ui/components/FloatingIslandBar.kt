@@ -82,6 +82,8 @@ fun FloatingIslandBar(
     onSelectMessagesTab: (MessagesSubTab) -> Unit,
     onSelectNotesTab: (NotesSubTab) -> Unit,
     onSelectDriveTab: (DriveSubTab) -> Unit,
+    onOpenAppDrawer: () -> Unit = {},
+    isVaultLocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -118,12 +120,15 @@ fun FloatingIslandBar(
                                 if (dragAccum > 36f && navState.activeSection != null) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onReturnToOverview()
+                                } else if (dragAccum < -36f && navState.activeSection == null) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenAppDrawer()
                                 }
                                 dragAccum = 0f
                             },
                             onDragCancel = { dragAccum = 0f },
                             onVerticalDrag = { _, dragAmount ->
-                                if (dragAmount > 0f) dragAccum += dragAmount
+                                dragAccum += dragAmount
                             }
                         )
                     }
@@ -159,8 +164,32 @@ fun FloatingIslandBar(
                                         onSelectPrimary(primary)
                                     }
                                 ) { tint ->
-                                    PrimarySectionIcon(section = primary, tint = tint)
+                                    PrimarySectionIcon(section = primary, tint = if (isVaultLocked) tint.copy(alpha = 0.65f) else tint)
                                 }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 2.dp)
+                                    .width(1.dp)
+                                    .height(22.dp)
+                                    .background(OneUiColors.Hairline)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(OneUiColors.CardElevated)
+                                    .border(1.dp, OneUiColors.Hairline, CircleShape)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenAppDrawer()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AppDrawerDotsIcon(tint = OneUiColors.TextPrimary)
                             }
                         }
                     } else {
@@ -522,6 +551,19 @@ private fun DriveSubTabIcon(tab: DriveSubTab, tint: Color) {
             DriveSubTab.STORAGE -> {
                 drawRoundRect(tint, Offset(w * 0.16f, h * 0.22f), Size(w * 0.68f, h * 0.22f), CornerRadius(3.dp.toPx()), style = stroke)
                 drawRoundRect(tint, Offset(w * 0.16f, h * 0.56f), Size(w * 0.68f, h * 0.22f), CornerRadius(3.dp.toPx()), style = stroke)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppDrawerDotsIcon(tint: Color) {
+    Canvas(modifier = Modifier.size(16.dp)) {
+        val w = size.width; val h = size.height
+        val r = 1.4.dp.toPx()
+        listOf(0.22f, 0.50f, 0.78f).forEach { x ->
+            listOf(0.22f, 0.50f, 0.78f).forEach { y ->
+                drawCircle(tint, radius = r, center = Offset(w * x, h * y))
             }
         }
     }

@@ -80,6 +80,8 @@ fun RenderOverviewGadgetCard(
     allowedCount: Int,
     privacyBlur: Boolean,
     interactive: Boolean,
+    isVaultLocked: Boolean = false,
+    onRequestUnlock: () -> Unit = {},
     onOpenPhoneTab: (PhoneSubTab) -> Unit,
     onOpenMessagesTab: (MessagesSubTab) -> Unit,
     onOpenNotesTab: (NotesSubTab) -> Unit,
@@ -90,6 +92,31 @@ fun RenderOverviewGadgetCard(
     onQuickSaveMemoir: (title: String, body: String) -> Unit,
     onQuickAiPrompt: (prompt: String) -> Unit
 ) {
+    val isVaultPrivateGadget = gadget.type in setOf(
+        GadgetType.VAULT_STORAGE,
+        GadgetType.GALLERY_SPOTLIGHT,
+        GadgetType.SYNC_STATUS,
+        GadgetType.UNREAD_PULSE,
+        GadgetType.QUICK_NOTE,
+        GadgetType.AI_QUICK_PROMPT,
+        GadgetType.PINNED_BOOKMARKS
+    )
+    if (isVaultLocked && isVaultPrivateGadget) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(enabled = interactive, onClick = onRequestUnlock),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(gadget.type.title, color = OneUiColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Locked Vault", color = OneUiColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Tap to unlock encrypted data", color = OneUiColors.SimBlue, fontSize = 11.sp)
+            }
+        }
+        return
+    }
+
     when (gadget.type) {
         GadgetType.CPU_MONITOR -> CpuMonitorCard(gadget.size, telemetry)
         GadgetType.GPU_RENDER_MONITOR -> GpuRenderCard(gadget.size, telemetry)

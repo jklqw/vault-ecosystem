@@ -3,7 +3,9 @@ package ir.jklqw.vaultsync.ui
 import android.Manifest
 import android.app.Application
 import android.app.role.RoleManager
+import android.content.Intent
 import android.content.pm.PackageManager
+import androidx.compose.ui.graphics.ImageBitmap
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -43,6 +45,10 @@ import ir.jklqw.vaultsync.core.model.SyncModule
 import ir.jklqw.vaultsync.core.model.SyncReport
 import ir.jklqw.vaultsync.core.network.AccountProfileLogic
 import ir.jklqw.vaultsync.core.network.AllowedServerConfig
+import ir.jklqw.vaultsync.core.launcher.HomeWorkspaceLogic
+import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
+import ir.jklqw.vaultsync.core.launcher.LauncherShortcutEntry
+import ir.jklqw.vaultsync.core.launcher.LauncherWorkspaceConfig
 import ir.jklqw.vaultsync.core.network.VaultAccountProfile
 import ir.jklqw.vaultsync.ui.navigation.DriveSubTab
 import ir.jklqw.vaultsync.ui.navigation.MessagesSubTab
@@ -57,6 +63,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 data class SetupReadiness(
+    val isDefaultHome: Boolean = false,
     val isDefaultDialer: Boolean = false,
     val isDefaultSms: Boolean = false,
     val callsAndContactsGranted: Boolean = false,
@@ -97,7 +104,11 @@ data class VaultUiState(
     val recentTransfers: List<DriveTransferRecord> = emptyList(),
     val messagesMeta: MessagesMetaState = MessagesMetaState(),
     val favoriteContactIds: Set<String> = emptySet(),
-    val speedDials: Map<String, String> = emptyMap()
+    val speedDials: Map<String, String> = emptyMap(),
+    val launcherApps: List<LauncherAppEntry> = emptyList(),
+    val launcherWorkspace: LauncherWorkspaceConfig = LauncherWorkspaceConfig.defaultConfig(),
+    val showAppDrawer: Boolean = false,
+    val homeResetNonce: Int = 0
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -116,16 +127,28 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             dashboardConfig = manager.loadDashboardConfig(),
             messagesMeta = manager.loadMessagesMeta(),
             favoriteContactIds = manager.loadFavoriteContactIds(),
-            speedDials = manager.loadSpeedDials()
+            speedDials = manager.loadSpeedDials(),
+            launcherWorkspace = manager.loadLauncherWorkspace()
         )
     )
     val state: StateFlow<VaultUiState> = _state.asStateFlow()
 
     init {
+        manager.installedAppsRepo.startObserving()
+        viewModelScope.launch {
+            manager.installedAppsRepo.apps.collect { apps ->
+                _state.value = _state.value.copy(launcherApps = apps)
+            }
+        }
         if (manager.isUnlocked) {
             refreshAll()
             triggerAutoSyncIfDue(force = true)
         }
+    }
+
+    override fun onCleared() {
+        manager.installedAppsRepo.stopObserving()
+        super.onCleared()
     }
 
     fun onAppResumed() {
@@ -133,6 +156,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             _state.value = VaultUiState(
                 lockState = VaultLockState.LOCKED,
                 serverConfig = manager.loadServerConfig(),
+                accountProfiles = manager.loadAccountProfiles(),
+                dashboardConfig = manager.loadDashboardConfig(),
+                launcherApps = _state.value.launcherApps,
+                launcherWorkspace = manager.loadLauncherWorkspace(),
                 setupReadiness = inspectSetupReadiness(),
                 statusMessage = "قفل خودکار پس از عدم فعالیت فعال شد."
             )
@@ -184,6 +211,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         fun has(perm: String) = ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
 
+        val isHome = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ctx.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_HOME) == true
+        } else {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            ctx.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName == ctx.packageName
+        }
+
         val isDialer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ctx.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) == true
         } else false
@@ -214,6 +249,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         } else true
 
         return SetupReadiness(
+            isDefaultHome = isHome,
             isDefaultDialer = isDialer,
             isDefaultSms = isSms,
             callsAndContactsGranted = callsAndContacts,
@@ -279,6 +315,84 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     // --- 3-Level Morphing Island Navigation ---
 
 
+
+
+    // --- Android Home Launcher, App Drawer & Multi-Page Workspace (Phases 13-15) ---
+
+    fun openAppDrawer() {
+        _state.value = _state.value.copy(showAppDrawer = true)
+    }
+
+    fun closeAppDrawer() {
+        _state.value = _state.value.copy(showAppDrawer = false)
+    }
+
+    fun onHomeButtonPressed() {
+        _state.value = _state.value.copy(
+            showAppDrawer = false,
+            showSettings = false,
+            activeThreadKey = null,
+            navState = _state.value.navState.returnToOverview(),
+            homeResetNonce = _state.value.homeResetNonce + 1
+        )
+    }
+
+    fun loadAppIcon(app: LauncherAppEntry): ImageBitmap? =
+        manager.installedAppsRepo.loadIcon(app)
+
+    fun loadAppShortcuts(app: LauncherAppEntry): List<LauncherShortcutEntry> =
+        manager.installedAppsRepo.loadAppShortcuts(app)
+
+    fun launchInstalledApp(app: LauncherAppEntry) {
+        val ok = manager.installedAppsRepo.launchApp(app)
+        if (!ok) {
+            _state.value = _state.value.copy(errorMessage = "Could not launch ${app.label}")
+        }
+    }
+
+    fun launchAppShortcut(shortcut: LauncherShortcutEntry) {
+        manager.installedAppsRepo.launchShortcut(shortcut)
+    }
+
+    fun openAppInfo(app: LauncherAppEntry) = manager.installedAppsRepo.openAppInfo(app)
+    fun requestUninstallApp(app: LauncherAppEntry) = manager.installedAppsRepo.requestUninstall(app)
+
+    private fun updateWorkspace(transform: (LauncherWorkspaceConfig) -> LauncherWorkspaceConfig) {
+        val next = transform(_state.value.launcherWorkspace)
+        manager.saveLauncherWorkspace(next)
+        _state.value = _state.value.copy(launcherWorkspace = next)
+    }
+
+    fun pinAppToHomePage(pageIndex: Int, app: LauncherAppEntry) {
+        updateWorkspace { HomeWorkspaceLogic.pinApp(it, pageIndex, app) }
+        _state.value = _state.value.copy(statusMessage = "Pinned «${app.label}» to Home.")
+    }
+
+    fun removeHomeItem(pageIndex: Int, itemId: String) =
+        updateWorkspace { HomeWorkspaceLogic.removeItem(it, pageIndex, itemId) }
+
+    fun createHomeFolder(pageIndex: Int, title: String) =
+        updateWorkspace { HomeWorkspaceLogic.createFolder(it, pageIndex, title) }
+
+    fun addAppToHomeFolder(pageIndex: Int, folderId: String, app: LauncherAppEntry) =
+        updateWorkspace { HomeWorkspaceLogic.addAppToFolder(it, pageIndex, folderId, app) }
+
+    fun removeAppFromHomeFolder(pageIndex: Int, folderId: String, componentKey: String) =
+        updateWorkspace { HomeWorkspaceLogic.removeAppFromFolder(it, pageIndex, folderId, componentKey) }
+
+    fun renameHomeFolder(pageIndex: Int, folderId: String, newTitle: String) =
+        updateWorkspace { HomeWorkspaceLogic.renameFolder(it, pageIndex, folderId, newTitle) }
+
+    fun movePinToHomeFolder(pageIndex: Int, pinId: String, folderId: String) =
+        updateWorkspace { HomeWorkspaceLogic.movePinIntoFolder(it, pageIndex, pinId, folderId) }
+
+    fun addHomePage() {
+        updateWorkspace { HomeWorkspaceLogic.addPage(it) }
+        _state.value = _state.value.copy(statusMessage = "Added new Home App page.")
+    }
+
+    fun removeHomePage(pageIndex: Int) =
+        updateWorkspace { HomeWorkspaceLogic.removePage(it, pageIndex) }
 
     // --- Editable Overview Dashboard Gadgets ---
 
@@ -552,6 +666,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = VaultUiState(
             lockState = VaultLockState.LOCKED,
             serverConfig = manager.loadServerConfig(),
+            accountProfiles = manager.loadAccountProfiles(),
+            dashboardConfig = manager.loadDashboardConfig(),
+            launcherApps = _state.value.launcherApps,
+            launcherWorkspace = manager.loadLauncherWorkspace(),
+            setupReadiness = inspectSetupReadiness(),
             statusMessage = "کلیدها از RAM پاک شدند و خزانه قفل شد."
         )
     }
