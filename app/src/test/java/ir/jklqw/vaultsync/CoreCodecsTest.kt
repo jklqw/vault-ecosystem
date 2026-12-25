@@ -568,14 +568,27 @@ class CoreCodecsTest {
             dashboard = OverviewDashboardConfig.defaultConfig(),
             workspace = LauncherWorkspaceConfig.defaultConfig(),
             privacy = priv,
-            speedDials = mapOf("2" to "+989121112233")
+            speedDials = mapOf("2" to "+989121112233", "3" to "  "),
+            iconShape = "LEAF",
+            dockMode = "HYBRID_DOCK",
+            wallpaperScrimAlpha = 0.99f,
+            accentPreset = "EMERALD_VAULT",
+            nowBarEnabled = true,
+            edgePanelEnabled = false
         )
-        val encoded = LauncherBackupCodec.encode(bundle)
-        val decoded = LauncherBackupCodec.decode(encoded)
+        val encoded = LauncherBackupCodec.encodePortableMap(bundle)
+        val decoded = LauncherBackupCodec.decodePortableMap(encoded)
         assertNotNull(decoded)
         assertEquals(setOf("com.stealth.app"), decoded!!.privacy.hiddenPackages)
         assertEquals(setOf("com.bank.app"), decoded.privacy.lockedPackages)
         assertEquals("+989121112233", decoded.speedDials["2"])
+        assertEquals(null, decoded.speedDials["3"])
+        assertEquals("LEAF", decoded.iconShape)
+        assertEquals("HYBRID_DOCK", decoded.dockMode)
+        assertEquals(LauncherStyleLogic.MAX_SCRIM_ALPHA, decoded.wallpaperScrimAlpha, 0.001f)
+        assertEquals("EMERALD_VAULT", decoded.accentPreset)
+        assertTrue(decoded.nowBarEnabled)
+        assertTrue(!decoded.edgePanelEnabled)
 
         assertEquals(LauncherSwipeDownAction.SEARCH, LauncherSwipeDownAction.fromStored("UNKNOWN"))
         assertEquals(LauncherDoubleTapAction.LOCK_VAULT, LauncherDoubleTapAction.fromStored(null))
