@@ -379,8 +379,8 @@ class VaultManager(private val context: Context) {
         if (!crypto.isUnlocked) return
         runCatching {
             val now = java.time.Instant.now().toString()
+            val sc = loadServerConfig()
             val payload = LauncherBackupCodec.encode(
-                val sc = loadServerConfig()
                 LauncherBackupBundle(
                     dashboard = loadDashboardConfig(),
                     workspace = loadLauncherWorkspace(),

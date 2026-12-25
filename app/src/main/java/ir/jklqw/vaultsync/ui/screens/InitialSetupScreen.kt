@@ -343,7 +343,6 @@ private fun CallsAndMessagesStep(
     onRequestHomeRole: () -> Unit,
     onRequestDialerRole: () -> Unit,
     onRequestSmsRole: () -> Unit,
-    onRequestHomeRole: () -> Unit = {},
     onRequestCallsAndContactsPerms: () -> Unit,
     onRequestSmsPerms: () -> Unit
 ) {
