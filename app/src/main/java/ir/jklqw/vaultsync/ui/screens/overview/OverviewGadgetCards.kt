@@ -141,7 +141,7 @@ fun RenderOverviewGadgetCard(
         GadgetType.NETWORK_SPEED -> NetworkSpeedCard(gadget.size, telemetry, firewallRunning, blockedCount, interactive, onOpenSettings)
         GadgetType.COMPASS -> CompassGadgetCard(gadget.size, sensors)
         GadgetType.GYROSCOPE_LEVEL -> GyroLevelGadgetCard(gadget.size, sensors)
-        GadgetType.SENSOR_SUITE -> SensorSuiteCard(gadget.size, sensors)
+        GadgetType.SENSOR_SUITE -> SensorSuiteCard(gadget.size, sensors, telemetry)
         GadgetType.FOCUS_TIMER -> FocusTimerGadgetCard(
             size = gadget.size,
             timer = focusTimer,
@@ -967,39 +967,72 @@ private fun GyroLevelGadgetCard(size: GadgetSize, s: DeviceSensorsSnapshot) {
 }
 
 @Composable
-private fun SensorSuiteCard(size: GadgetSize, s: DeviceSensorsSnapshot) {
+private fun SensorSuiteCard(size: GadgetSize, s: DeviceSensorsSnapshot, t: SystemTelemetrySnapshot) {
+    val lightStr = s.lightLux?.let { "${it.roundToInt()} lx" } ?: "—"
+    val baroStr = s.pressureHpa?.let { "${it.roundToInt()} hPa" } ?: "—"
+    val proxStr = s.proximityCm?.let { if (it < 1f) "Near" else "${"%.0f".format(it)}cm" } ?: "—"
+    val magStr = if (s.hasCompass) "${"%.0f".format(s.magneticFieldUt)} µT" else "—"
+    val tempStr = "${"%.1f".format(t.batteryTempC)}°C"
+    val gStr = "${"%.2f".format(s.gForce)}G"
+
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Sensors", color = OneUiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text("${s.availableSensorCount} HW", color = OneUiColors.SimBlue, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(OneUiColors.AccentPrimary)
+                )
+                Text("Micro Sensors", color = OneUiColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Text(
+                text = s.altitudeMeters?.let { "~${it.roundToInt()}m • ${s.availableSensorCount} HW" } ?: "${s.availableSensorCount} HW",
+                color = OneUiColors.AccentPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SensorMiniTile("Accel", "${"%.2f".format(s.gForce)} G", OneUiColors.CallOutgoingGreen, Modifier.weight(1f))
-            SensorMiniTile("Light", s.lightLux?.let { "${it.roundToInt()} lx" } ?: "—", Color(0xFFF59E0B), Modifier.weight(1f))
-            if (size.colSpan >= 2) {
-                SensorMiniTile("Baro", s.pressureHpa?.let { "${it.roundToInt()} hPa" } ?: "—", OneUiColors.AiAccent, Modifier.weight(1f))
-                SensorMiniTile("Prox", s.proximityCm?.let { "${"%.1f".format(it)} cm" } ?: "—", OneUiColors.SimBlue, Modifier.weight(1f))
+        if (size.colSpan >= 2) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SensorMiniTile("LIGHT", lightStr, Color(0xFFF59E0B), Modifier.weight(1f))
+                    SensorMiniTile("BARO", baroStr, OneUiColors.AiAccent, Modifier.weight(1f))
+                    SensorMiniTile("ACCEL", gStr, OneUiColors.CallOutgoingGreen, Modifier.weight(1f))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SensorMiniTile("PROX", proxStr, OneUiColors.SimBlue, Modifier.weight(1f))
+                    SensorMiniTile("MAG", magStr, Color(0xFF06B6D4), Modifier.weight(1f))
+                    SensorMiniTile("TEMP", tempStr, if (t.batteryTempC >= 40f) OneUiColors.CallMissedRed else Color(0xFFFB7185), Modifier.weight(1f))
+                }
+            }
+        } else {
+            // Ultra-compact 2×2 micro sensor matrix for 1×1 size
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    SensorMiniTile("LUX", lightStr, Color(0xFFF59E0B), Modifier.weight(1f))
+                    SensorMiniTile("G", gStr, OneUiColors.CallOutgoingGreen, Modifier.weight(1f))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    SensorMiniTile("BARO", baroStr, OneUiColors.AiAccent, Modifier.weight(1f))
+                    SensorMiniTile("°C", tempStr, Color(0xFFFB7185), Modifier.weight(1f))
+                }
             }
         }
 
         if (size.rowSpan >= 2) {
             Text(
-                text = buildString {
-                    append("XYZ: ${"%.1f".format(s.accelX)}, ${"%.1f".format(s.accelY)}, ${"%.1f".format(s.accelZ)} m/s²")
-                    s.altitudeMeters?.let { append(" • Alt ~${it.roundToInt()}m") }
-                },
+                text = "XYZ ${"%.1f".format(s.accelX)}, ${"%.1f".format(s.accelY)}, ${"%.1f".format(s.accelZ)} m/s² • ${s.cardinal} ${s.azimuthDeg.roundToInt()}°",
                 color = OneUiColors.TextSecondary,
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1011,12 +1044,13 @@ private fun SensorSuiteCard(size: GadgetSize, s: DeviceSensorsSnapshot) {
 private fun SensorMiniTile(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(OneUiColors.CardElevated)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(color.copy(alpha = 0.11f))
+            .border(0.8.dp, color.copy(alpha = 0.32f), RoundedCornerShape(11.dp))
+            .padding(horizontal = 7.dp, vertical = 5.dp)
     ) {
-        Text(label, color = OneUiColors.TextSecondary, fontSize = 9.5.sp)
-        Text(value, color = color, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = OneUiColors.TextSecondary, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(value, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

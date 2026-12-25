@@ -25,7 +25,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -84,6 +86,7 @@ import ir.jklqw.vaultsync.ui.theme.OneUiColors
  * - Swiping down on the capsule returns to Overview.
  * - Automatically collapses when the soft keyboard (IME) is open.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FloatingIslandBar(
     navState: VaultNavState,
@@ -101,6 +104,8 @@ fun FloatingIslandBar(
     iconShape: LauncherIconShape = LauncherIconShape.SQUIRCLE,
     loadAppIcon: (LauncherAppEntry) -> ImageBitmap? = { null },
     onLaunchDockApp: (LauncherAppEntry) -> Unit = {},
+    onUnpinDockApp: (packageName: String) -> Unit = {},
+    dockVersionNonce: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -118,7 +123,7 @@ fun FloatingIslandBar(
     ) {
         var dragAccum by remember { mutableFloatStateOf(0f) }
         var horizDragAccum by remember { mutableFloatStateOf(0f) }
-        var showVaultTabsOverride by remember(dockMode) { mutableStateOf(false) }
+        var showVaultTabsOverride by remember(dockMode, dockVersionNonce) { mutableStateOf(false) }
         val showingHybridApps = navState.activeSection == null && dockMode == VaultDockMode.HYBRID_DOCK && dockApps.isNotEmpty() && !showVaultTabsOverride
 
         Box(
@@ -224,13 +229,18 @@ fun FloatingIslandBar(
                                         .size(40.dp)
                                         .clip(shape)
                                         .background(appFallbackColor(app.label).copy(alpha = 0.24f))
-                                        .clickable(
+                                        .combinedClickable(
                                             interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onLaunchDockApp(app)
-                                        },
+                                            indication = null,
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onLaunchDockApp(app)
+                                            },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onUnpinDockApp(app.packageName)
+                                            }
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (bmp != null) {
@@ -529,14 +539,19 @@ private fun PrimarySectionIcon(section: PrimarySection, tint: Color) {
             PrimarySection.NOTES -> {
                 drawRoundRect(
                     color = tint,
-                    topLeft = Offset(w * 0.20f, h * 0.12f),
-                    size = Size(w * 0.60f, h * 0.76f),
-                    cornerRadius = CornerRadius(3.dp.toPx()),
+                    topLeft = Offset(w * 0.14f, h * 0.20f),
+                    size = Size(w * 0.72f, h * 0.66f),
+                    cornerRadius = CornerRadius(3.5.dp.toPx()),
                     style = stroke
                 )
-                drawLine(tint, Offset(w * 0.34f, h * 0.34f), Offset(w * 0.66f, h * 0.34f), 1.5.dp.toPx(), StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.34f, h * 0.50f), Offset(w * 0.66f, h * 0.50f), 1.5.dp.toPx(), StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.34f, h * 0.66f), Offset(w * 0.54f, h * 0.66f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.16f, h * 0.40f), Offset(w * 0.84f, h * 0.40f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.34f, h * 0.11f), Offset(w * 0.34f, h * 0.26f), 1.7.dp.toPx(), StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.66f, h * 0.11f), Offset(w * 0.66f, h * 0.26f), 1.7.dp.toPx(), StrokeCap.Round)
+                drawCircle(tint, radius = 1.6.dp.toPx(), center = Offset(w * 0.36f, h * 0.58f))
+                drawCircle(tint, radius = 1.6.dp.toPx(), center = Offset(w * 0.52f, h * 0.58f))
+                drawCircle(tint, radius = 1.6.dp.toPx(), center = Offset(w * 0.68f, h * 0.58f))
+                drawCircle(tint, radius = 1.6.dp.toPx(), center = Offset(w * 0.36f, h * 0.72f))
+                drawCircle(tint, radius = 1.6.dp.toPx(), center = Offset(w * 0.52f, h * 0.72f))
             }
             PrimarySection.DRIVE -> {
                 val p = Path().apply {

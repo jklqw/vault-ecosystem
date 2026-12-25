@@ -75,7 +75,6 @@ import ir.jklqw.vaultsync.core.sensors.DeviceSensorHub
 import ir.jklqw.vaultsync.core.sensors.SystemTelemetryCollector
 import ir.jklqw.vaultsync.core.sensors.SystemTelemetrySnapshot
 import ir.jklqw.vaultsync.ui.VaultUiState
-import ir.jklqw.vaultsync.ui.components.OverviewTopAccountBar
 import ir.jklqw.vaultsync.ui.navigation.DriveSubTab
 import ir.jklqw.vaultsync.ui.navigation.MessagesSubTab
 import ir.jklqw.vaultsync.ui.navigation.NotesSubTab
@@ -170,9 +169,9 @@ fun OverviewScreen(
     val dashboard = state.dashboardConfig
     val activeTypes = remember(dashboard.gadgets) { dashboard.gadgets.map { it.type }.toSet() }
     val needGpuFrames = GadgetType.GPU_RENDER_MONITOR in activeTypes
-    val needCompass = GadgetType.COMPASS in activeTypes
-    val needGyro = GadgetType.GYROSCOPE_LEVEL in activeTypes
     val needEnvironment = GadgetType.SENSOR_SUITE in activeTypes
+    val needCompass = GadgetType.COMPASS in activeTypes || needEnvironment
+    val needGyro = GadgetType.GYROSCOPE_LEVEL in activeTypes || needEnvironment
 
     val telemetryCollector = remember(context) { SystemTelemetryCollector(context) }
     var telemetry by remember { mutableStateOf(SystemTelemetrySnapshot()) }
@@ -258,15 +257,15 @@ fun OverviewScreen(
                 }
             }
     ) {
-        // Shared Top Account Bar + Page Indicator (supports Swipe-Down & Double-Tap Launcher Gestures)
+        // Ultra-minimal Launcher Gesture & Page Dots Strip (No Top Account Bar — moved exclusively to Drive)
         var headerDragY by remember { mutableStateOf(0f) }
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onDragEnd = {
-                            if (headerDragY > 42f) onSwipeDownGesture()
+                            if (headerDragY > 36f) onSwipeDownGesture()
                             headerDragY = 0f
                         },
                         onDragCancel = { headerDragY = 0f },
@@ -278,93 +277,42 @@ fun OverviewScreen(
                 .pointerInput(Unit) {
                     detectTapGestures(onDoubleTap = { onDoubleTapGesture() })
                 }
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            OverviewTopAccountBar(
-                profile = activeProfile,
-                firewallRunning = firewallRunning,
-                busy = state.busy,
-                onOpenAccountMenu = if (isVaultLocked) onRequestUnlock else onOpenAccountMenu,
-                extraActions = {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(OneUiColors.CardSurface)
-                            .border(1.dp, OneUiColors.Hairline, RoundedCornerShape(14.dp))
-                            .clickable(onClick = onOpenSpotlight)
-                            .padding(horizontal = 9.dp, vertical = 6.dp)
-                    ) {
-                        Text("⌕", color = OneUiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    if (isVaultLocked) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF6366F1))
-                                .clickable(onClick = onRequestUnlock)
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text("Unlock", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (dashboard.privacyBlurEnabled) OneUiColors.AiAccent.copy(alpha = 0.24f)
-                                    else OneUiColors.CardSurface
-                                )
-                                .border(
-                                    1.dp,
-                                    if (dashboard.privacyBlurEnabled) OneUiColors.AiAccent.copy(alpha = 0.6f)
-                                    else OneUiColors.Hairline,
-                                    RoundedCornerShape(14.dp)
-                                )
-                                .clickable(onClick = onTogglePrivacyBlur)
-                                .padding(horizontal = 9.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = if (dashboard.privacyBlurEnabled) "Masked" else "Mask",
-                                color = if (dashboard.privacyBlurEnabled) OneUiColors.AiAccent else OneUiColors.TextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
-                    if (pagerState.currentPage == 0) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (isEditing) Color(0xFF6366F1) else OneUiColors.CardSurface)
-                                .border(
-                                    1.dp,
-                                    if (isEditing) Color(0xFF6366F1) else OneUiColors.Hairline,
-                                    RoundedCornerShape(14.dp)
-                                )
-                                .clickable { isEditing = !isEditing }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = if (isEditing) "Done" else "Edit",
-                                color = if (isEditing) Color.White else OneUiColors.TextPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
+            // Left subtle action: only shown when locked or editing
+            if (isVaultLocked) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(OneUiColors.AccentPrimary.copy(alpha = 0.25f))
+                        .border(1.dp, OneUiColors.AccentPrimary.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .clickable(onClick = onRequestUnlock)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text("Unlock", color = OneUiColors.TextPrimary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                 }
-            )
+            } else if (isEditing) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(OneUiColors.AccentPrimary)
+                        .clickable { isEditing = false }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("Done", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Spacer(Modifier.width(40.dp))
+            }
 
-            // Crisp Multi-Page Launcher Dots (tap or pinch-in to open Page Manager)
+            // Center minimal clickable Page Indicator Dots (tap or pinch-in to manage pages & edit widgets)
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable { showPageManager = true }
-                    .padding(vertical = 3.dp),
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -376,9 +324,20 @@ fun OverviewScreen(
                             .width(if (active) 18.dp else 6.dp)
                             .height(5.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(if (active) OneUiColors.SimBlue else OneUiColors.Hairline)
+                            .background(if (active) OneUiColors.AccentPrimary else OneUiColors.Hairline)
                     )
                 }
+            }
+
+            // Right subtle Spotlight dot
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenSpotlight)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("⌕", color = OneUiColors.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
         }
 

@@ -121,7 +121,7 @@ fun NotesScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("Workspace", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = OneUiColors.TextPrimary)
+                    Text("Calendar", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = OneUiColors.TextPrimary)
                     Text(selectedSubTab.label, fontSize = 12.sp, color = OneUiColors.TextSecondary)
                 }
                 topBarTrailing?.invoke()

@@ -49,8 +49,8 @@ enum class GadgetType(
     // --- System & Hardware Telemetry ---
     CPU_MONITOR(
         title = "CPU Usage & Cores",
-        subtitle = "Live CPU load sparkline, clock MHz, and per-core frequency bars",
-        defaultSize = GadgetSize.WIDE,
+        subtitle = "Compact & expanded CPU load sparkline, clock MHz & per-core bars",
+        defaultSize = GadgetSize.COMPACT,
         category = GadgetCategory.SYSTEM
     ),
     GPU_RENDER_MONITOR(
@@ -92,8 +92,8 @@ enum class GadgetType(
         category = GadgetCategory.SENSORS
     ),
     SENSOR_SUITE(
-        title = "Sensor Suite",
-        subtitle = "Ambient light (Lux), G-Force accelerometer, barometer & proximity",
+        title = "Micro Sensors Hub",
+        subtitle = "Unified modern widget: Light, Barometer, Altitude, G-Force, Proximity, Mag & Thermal",
         defaultSize = GadgetSize.WIDE,
         category = GadgetCategory.SENSORS
     ),
@@ -335,15 +335,14 @@ data class OverviewDashboardConfig(
     companion object {
         fun defaultConfig(): OverviewDashboardConfig = OverviewDashboardConfig(
             gadgets = listOf(
-                DashboardGadgetConfig(GadgetType.CLOCK_CALENDAR, GadgetSize.WIDE),
                 DashboardGadgetConfig(GadgetType.CPU_MONITOR, GadgetSize.COMPACT),
                 DashboardGadgetConfig(GadgetType.GPU_RENDER_MONITOR, GadgetSize.COMPACT),
+                DashboardGadgetConfig(GadgetType.RESOURCE_FIREWALL, GadgetSize.COMPACT),
                 DashboardGadgetConfig(GadgetType.COMPASS, GadgetSize.COMPACT),
                 DashboardGadgetConfig(GadgetType.GYROSCOPE_LEVEL, GadgetSize.COMPACT),
                 DashboardGadgetConfig(GadgetType.VAULT_STORAGE, GadgetSize.COMPACT),
-                DashboardGadgetConfig(GadgetType.RESOURCE_FIREWALL, GadgetSize.COMPACT),
-                DashboardGadgetConfig(GadgetType.GALLERY_SPOTLIGHT, GadgetSize.WIDE),
-                DashboardGadgetConfig(GadgetType.SYNC_STATUS, GadgetSize.WIDE)
+                DashboardGadgetConfig(GadgetType.SENSOR_SUITE, GadgetSize.WIDE),
+                DashboardGadgetConfig(GadgetType.GALLERY_SPOTLIGHT, GadgetSize.WIDE)
             ),
             privacyBlurEnabled = false
         )
