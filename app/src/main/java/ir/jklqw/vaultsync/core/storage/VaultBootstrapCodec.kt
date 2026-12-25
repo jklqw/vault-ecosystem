@@ -1,5 +1,6 @@
 package ir.jklqw.vaultsync.core.storage
 
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
 import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
 import ir.jklqw.vaultsync.core.model.EncryptedEnvelope
 import org.json.JSONArray
@@ -49,7 +50,7 @@ object VaultBootstrapCodec {
     fun parseAndVerifyBundle(
         jsonText: String,
         passphrase: String,
-        crypto: ZeroKnowledgeCrypto
+        crypto: VaultCryptoEngine
     ): ImportedBundle {
         val root = JSONObject(jsonText)
         val format = root.optString("format", "")
@@ -61,7 +62,7 @@ object VaultBootstrapCodec {
         val saltBase64 = root.getString("saltBase64")
         val verifier = EncryptedEnvelope.fromJson(root.getJSONObject("verifier"))
 
-        val testEngine = ZeroKnowledgeCrypto(crypto.kdf)
+        val testEngine = crypto.createNewInstance()
         testEngine.unlockWithPassphrase(passphrase, ZeroKnowledgeCrypto.fromBase64(saltBase64))
         testEngine.verifyPassphraseEnvelope(verifier)
         testEngine.lock()

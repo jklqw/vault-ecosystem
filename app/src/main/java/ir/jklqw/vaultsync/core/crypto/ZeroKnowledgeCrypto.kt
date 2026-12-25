@@ -67,8 +67,8 @@ object Pbkdf2Sha256KdfProvider : MasterKdfProvider {
  * - Volatile RAM-only key material wiped explicitly on lock()
  */
 class ZeroKnowledgeCrypto(
-    val kdf: MasterKdfProvider = Pbkdf2Sha256KdfProvider
-) {
+    override val kdf: MasterKdfProvider = Pbkdf2Sha256KdfProvider
+) : VaultCryptoEngine {
     private val secureRandom = SecureRandom()
     private val hkdfSalt = "jklqw-zero-knowledge-ecosystem-v1".toByteArray(StandardCharsets.UTF_8)
     private val blindIdInfo = "ecosystem:drive:blind-id:v1".toByteArray(StandardCharsets.UTF_8)
@@ -79,11 +79,11 @@ class ZeroKnowledgeCrypto(
     private val domainKeyCache = HashMap<KeyDomain, ByteArray>()
     private var blindIdKeyBytes: ByteArray? = null
 
-    val isUnlocked: Boolean
+    override val isUnlocked: Boolean
         get() = prkRoot != null
 
     @Synchronized
-    fun unlockWithPassphrase(passphrase: String, salt: ByteArray) {
+    override fun unlockWithPassphrase(passphrase: String, salt: ByteArray) {
         val masterBytes = kdf.deriveMasterKeyBytes(passphrase, salt)
         try {
             unlockWithRawMasterKey(masterBytes)
@@ -93,14 +93,14 @@ class ZeroKnowledgeCrypto(
     }
 
     @Synchronized
-    fun unlockWithRawMasterKey(masterBytes: ByteArray) {
+    override fun unlockWithRawMasterKey(masterBytes: ByteArray) {
         require(masterBytes.size == 32) { "Master key must be exactly 32 bytes (256-bit)." }
         clearKeyMaterialLocked()
         prkRoot = hkdfExtract(hkdfSalt, masterBytes)
     }
 
     @Synchronized
-    fun lock() {
+    override fun lock() {
         clearKeyMaterialLocked()
     }
 
@@ -114,7 +114,7 @@ class ZeroKnowledgeCrypto(
     }
 
     @Synchronized
-    fun getActiveDomains(): List<String> = domainKeyCache.keys.map { it.info }
+    override fun getActiveDomains(): List<String> = domainKeyCache.keys.map { it.info }
 
     @Synchronized
     private fun getDomainKeyBytes(domain: KeyDomain): ByteArray {
@@ -132,7 +132,7 @@ class ZeroKnowledgeCrypto(
         }
     }
 
-    fun randomBytes(length: Int): ByteArray {
+    override fun randomBytes(length: Int): ByteArray {
         val buf = ByteArray(length)
         secureRandom.nextBytes(buf)
         return buf
@@ -142,14 +142,14 @@ class ZeroKnowledgeCrypto(
      * Generates deterministic blinded Drive blob path: "<prefix>/rec_<32-hex>.enc"
      * For calendar (`prefix = "cal"`), matches `calendar-vault` byte-for-byte.
      */
-    fun deriveBlindBlobId(prefix: String, recordId: String): String {
+    override fun deriveBlindBlobId(prefix: String, recordId: String): String {
         val key = getBlindIdKey()
         val mac = hmacSha256(key, "record:$recordId".toByteArray(StandardCharsets.UTF_8))
         val hex32 = toHex(mac).take(32)
         return "$prefix/rec_$hex32.enc"
     }
 
-    fun createVerifierEnvelope(vaultId: String): EncryptedEnvelope {
+    override fun createVerifierEnvelope(vaultId: String): EncryptedEnvelope {
         val payload = JSONObject()
             .put("magic", "ZK_CALENDAR_OK")
             .put("vaultId", vaultId)
@@ -162,7 +162,7 @@ class ZeroKnowledgeCrypto(
         )
     }
 
-    fun verifyPassphraseEnvelope(envelope: EncryptedEnvelope): String {
+    override fun verifyPassphraseEnvelope(envelope: EncryptedEnvelope): String {
         val payload = decryptJsonEnvelope(KeyDomain.VAULT_VERIFIER, envelope)
         val magic = payload.optString("magic", "")
         if (magic != "ZK_CALENDAR_OK") {
@@ -171,7 +171,7 @@ class ZeroKnowledgeCrypto(
         return payload.getString("vaultId")
     }
 
-    fun encryptJsonEnvelope(
+    override fun encryptJsonEnvelope(
         domain: KeyDomain,
         namespace: String,
         id: String,
@@ -182,7 +182,7 @@ class ZeroKnowledgeCrypto(
         return encryptBytesEnvelope(domain, namespace, id, plaintext, updatedAt)
     }
 
-    fun decryptJsonEnvelope(
+    override fun decryptJsonEnvelope(
         domain: KeyDomain,
         envelope: EncryptedEnvelope
     ): JSONObject {
@@ -190,7 +190,7 @@ class ZeroKnowledgeCrypto(
         return JSONObject(String(plain, StandardCharsets.UTF_8))
     }
 
-    fun encryptBytesEnvelope(
+    override fun encryptBytesEnvelope(
         domain: KeyDomain,
         namespace: String,
         id: String,
@@ -219,7 +219,7 @@ class ZeroKnowledgeCrypto(
         )
     }
 
-    fun decryptBytesEnvelope(
+    override fun decryptBytesEnvelope(
         domain: KeyDomain,
         envelope: EncryptedEnvelope
     ): ByteArray {
@@ -245,7 +245,7 @@ class ZeroKnowledgeCrypto(
      * Encrypts an SMS text payload using a shared passphrase/key for end-to-end encrypted SMS transport:
      * Wire format: "[ZK1:<base64(iv12 || ciphertext || tag16)>]"
      */
-    fun encryptSmsWirePayload(peerSharedSecret: String, message: String): String {
+    override fun encryptSmsWirePayload(peerSharedSecret: String, message: String): String {
         val key = sha256("zk-sms-v1:$peerSharedSecret".toByteArray(StandardCharsets.UTF_8))
         val iv = randomBytes(12)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -258,7 +258,7 @@ class ZeroKnowledgeCrypto(
         return "[ZK1:${toBase64(combined)}]"
     }
 
-    fun decryptSmsWirePayload(peerSharedSecret: String, wireBody: String): String? {
+    override fun decryptSmsWirePayload(peerSharedSecret: String, wireBody: String): String? {
         if (!wireBody.startsWith("[ZK1:") || !wireBody.endsWith("]")) return null
         val b64 = wireBody.substring(5, wireBody.length - 1)
         return try {
@@ -275,6 +275,8 @@ class ZeroKnowledgeCrypto(
             null
         }
     }
+
+    override fun createNewInstance(): VaultCryptoEngine = ZeroKnowledgeCrypto(kdf)
 
     private fun buildAad(version: Int, namespace: String, id: String): ByteArray =
         "v$version|$namespace|$id".toByteArray(StandardCharsets.UTF_8)

@@ -148,19 +148,36 @@ data class EncryptedEnvelope(
     val ciphertext: String,
     val updatedAt: String,
     val dataType: String = namespace,
-    val ciphertextSha256: String = ""
+    val ciphertextSha256: String = "",
+    val alg: String = DEFAULT_ALG,
+    val kemCiphertext: String = "",
+    val keyId: String = ""
 ) {
-    fun toJson(): JSONObject = JSONObject()
-        .put("v", v)
-        .put("id", id)
-        .put("namespace", namespace)
-        .put("dataType", dataType)
-        .put("iv", iv)
-        .put("ciphertext", ciphertext)
-        .put("ciphertextSha256", ciphertextSha256)
-        .put("updatedAt", updatedAt)
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+            .put("v", v)
+            .put("id", id)
+            .put("namespace", namespace)
+            .put("dataType", dataType)
+            .put("iv", iv)
+            .put("ciphertext", ciphertext)
+            .put("ciphertextSha256", ciphertextSha256)
+            .put("updatedAt", updatedAt)
+        if (alg.isNotBlank() && alg != DEFAULT_ALG) {
+            obj.put("alg", alg)
+        }
+        if (kemCiphertext.isNotBlank()) {
+            obj.put("kemCiphertext", kemCiphertext)
+        }
+        if (keyId.isNotBlank()) {
+            obj.put("keyId", keyId)
+        }
+        return obj
+    }
 
     companion object {
+        const val DEFAULT_ALG = "AES-256-GCM"
+
         fun fromJson(obj: JSONObject): EncryptedEnvelope {
             val ns = obj.getString("namespace")
             return EncryptedEnvelope(
@@ -171,7 +188,10 @@ data class EncryptedEnvelope(
                 ciphertext = obj.getString("ciphertext"),
                 updatedAt = obj.getString("updatedAt"),
                 dataType = obj.optString("dataType", ns),
-                ciphertextSha256 = obj.optString("ciphertextSha256", "")
+                ciphertextSha256 = obj.optString("ciphertextSha256", ""),
+                alg = obj.optString("alg", DEFAULT_ALG).ifBlank { DEFAULT_ALG },
+                kemCiphertext = obj.optString("kemCiphertext", ""),
+                keyId = obj.optString("keyId", "")
             )
         }
     }

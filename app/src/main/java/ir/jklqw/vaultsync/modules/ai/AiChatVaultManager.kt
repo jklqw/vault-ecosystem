@@ -1,6 +1,6 @@
 package ir.jklqw.vaultsync.modules.ai
 
-import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
 import ir.jklqw.vaultsync.core.model.AiChatMessage
 import ir.jklqw.vaultsync.core.model.AiChatThread
 import ir.jklqw.vaultsync.core.model.PendingChatAttachment
@@ -17,7 +17,7 @@ import java.util.UUID
  * and synced transparently to Drive (`ai/rec_<hmac>.enc`).
  */
 class AiChatVaultManager(
-    private val crypto: ZeroKnowledgeCrypto,
+    private val crypto: VaultCryptoEngine,
     private val db: EncryptedVaultDb,
     private val gatewayProvider: () -> AiGatewayClient
 ) {

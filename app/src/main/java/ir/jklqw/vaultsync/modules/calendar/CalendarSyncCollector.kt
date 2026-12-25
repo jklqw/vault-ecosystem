@@ -2,7 +2,7 @@ package ir.jklqw.vaultsync.modules.calendar
 
 import android.content.Context
 import android.provider.CalendarContract
-import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
 import ir.jklqw.vaultsync.core.model.CalendarVaultEntry
 import ir.jklqw.vaultsync.core.model.SyncModule
 import ir.jklqw.vaultsync.core.storage.EncryptedVaultDb
@@ -22,7 +22,7 @@ import java.time.format.DateTimeFormatter
  */
 class CalendarSyncCollector(
     private val context: Context,
-    private val crypto: ZeroKnowledgeCrypto,
+    private val crypto: VaultCryptoEngine,
     private val db: EncryptedVaultDb
 ) {
     private val dayFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd")

@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import ir.jklqw.vaultsync.core.crypto.BiometricPasskeyStore
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoRegistry
 import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
+import ir.jklqw.vaultsync.core.integration.EcosystemIntegrationRegistry
 import ir.jklqw.vaultsync.core.model.EncryptedEnvelope
 import ir.jklqw.vaultsync.core.model.GalleryQualityPreset
 import ir.jklqw.vaultsync.core.model.InstalledAppRule
@@ -17,7 +20,6 @@ import ir.jklqw.vaultsync.core.network.AllowedServerConfig
 import ir.jklqw.vaultsync.core.network.VaultAccountProfile
 import ir.jklqw.vaultsync.core.network.DriveTransport
 import ir.jklqw.vaultsync.core.network.LocalMockDriveTransport
-import ir.jklqw.vaultsync.core.network.PinnedHttpsDriveTransport
 import ir.jklqw.vaultsync.core.network.ServerConfigStore
 import ir.jklqw.vaultsync.core.model.OverviewDashboardConfig
 import ir.jklqw.vaultsync.core.model.MessagesMetaState
@@ -61,7 +63,7 @@ enum class VaultLockState {
 
 class VaultManager(private val context: Context) {
 
-    val crypto = ZeroKnowledgeCrypto()
+    val crypto: VaultCryptoEngine = VaultCryptoRegistry.createEngine()
     val db = EncryptedVaultDb(context)
     val serverConfigStore = ServerConfigStore(context)
     val accountProfileStore = AccountProfileStore(context)
@@ -75,7 +77,7 @@ class VaultManager(private val context: Context) {
     val installedAppsRepo = InstalledAppsRepository(context)
 
     private val localMockTransport = LocalMockDriveTransport(context)
-    private val pinnedHttpsTransport = PinnedHttpsDriveTransport { serverConfigStore.load() }
+    private val pinnedHttpsTransport: DriveTransport = EcosystemIntegrationRegistry.createRemoteDriveTransport { serverConfigStore.load() }
 
     private val localMockAiClient = LocalMockAiGatewayClient()
     private val pinnedHttpsAiClient = PinnedHttpsAiGatewayClient { serverConfigStore.load() }

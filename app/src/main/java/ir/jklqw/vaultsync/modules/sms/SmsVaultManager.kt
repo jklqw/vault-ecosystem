@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.Telephony
 import android.telephony.SmsManager
-import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
 import ir.jklqw.vaultsync.core.model.PendingChatAttachment
 import ir.jklqw.vaultsync.core.model.SmsVaultEntry
 import ir.jklqw.vaultsync.core.model.SyncModule
@@ -18,7 +18,7 @@ import java.util.UUID
  */
 class SmsVaultManager(
     private val context: Context,
-    private val crypto: ZeroKnowledgeCrypto,
+    private val crypto: VaultCryptoEngine,
     private val db: EncryptedVaultDb
 ) {
     fun collectDeviceSms(deviceId: String, peerSharedSecret: String = "", maxItems: Int = 200): Int {

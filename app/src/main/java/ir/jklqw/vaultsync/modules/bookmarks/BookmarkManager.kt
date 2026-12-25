@@ -1,6 +1,6 @@
 package ir.jklqw.vaultsync.modules.bookmarks
 
-import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
 import ir.jklqw.vaultsync.core.model.BookmarkItem
 import ir.jklqw.vaultsync.core.model.SyncModule
 import ir.jklqw.vaultsync.core.model.toStringList
@@ -14,7 +14,7 @@ import java.util.UUID
  * Encrypted Bookmark vault supporting direct Share-from-Browser intents and Drive sync.
  */
 class BookmarkManager(
-    private val crypto: ZeroKnowledgeCrypto,
+    private val crypto: VaultCryptoEngine,
     private val db: EncryptedVaultDb
 ) {
     fun addBookmark(title: String, url: String, tags: List<String>, deviceId: String): BookmarkItem {

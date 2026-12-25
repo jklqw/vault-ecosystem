@@ -1,6 +1,7 @@
 package ir.jklqw.vaultsync.core.sync
 
 import ir.jklqw.vaultsync.core.crypto.KeyDomain
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
 import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
 import ir.jklqw.vaultsync.core.model.BlobKind
 import ir.jklqw.vaultsync.core.model.BlobUploadDescriptor
@@ -23,7 +24,7 @@ import java.time.Instant
  * - Deterministic LWW conflict resolution (`updatedAt -> rev -> deviceId`) + Tombstone deletes
  */
 class DriveSyncEngine(
-    private val crypto: ZeroKnowledgeCrypto,
+    private val crypto: VaultCryptoEngine,
     private val db: EncryptedVaultDb,
     private val transportProvider: () -> DriveTransport
 ) {

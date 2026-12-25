@@ -3,6 +3,7 @@ package ir.jklqw.vaultsync.modules.gallery
 import android.content.ContentUris
 import android.content.Context
 import android.provider.MediaStore
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
 import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
 import ir.jklqw.vaultsync.core.model.GalleryAssetSummary
 import ir.jklqw.vaultsync.core.model.GalleryQualityPreset
@@ -19,7 +20,7 @@ import java.time.Instant
  */
 class GallerySyncCollector(
     private val context: Context,
-    private val crypto: ZeroKnowledgeCrypto,
+    private val crypto: VaultCryptoEngine,
     private val db: EncryptedVaultDb
 ) {
     private val processor = GalleryMediaProcessor(context)

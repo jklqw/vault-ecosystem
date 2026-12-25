@@ -3,7 +3,11 @@ package ir.jklqw.vaultsync.modules.notes
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
 import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
+import ir.jklqw.vaultsync.core.integration.EcosystemIntegrationRegistry
+import ir.jklqw.vaultsync.core.integration.MemoirPayloadMapper
+import ir.jklqw.vaultsync.core.integration.SyncBoardPayloadMapper
 import ir.jklqw.vaultsync.core.model.DriveFileManagerLogic
 import ir.jklqw.vaultsync.core.model.MemoirEntry
 import ir.jklqw.vaultsync.core.model.SyncBoardDocType
@@ -21,11 +25,16 @@ import java.util.UUID
  * Unified repository for:
  * 1. MEMOIR entries (daily diary keyed by DayKey "YYYY-MM-DD", encrypted under `ecosystem:memoir:bridge:v1`).
  * 2. SyncBoard documents & Drive File Manager (folders, move, rename, tombstone delete, SAF import/export).
+ *
+ * Delegates JSON payload mapping to [memoirMapper] and [syncBoardMapper] (configurable via
+ * [EcosystemIntegrationRegistry]) so web-schema adjustments require zero edits here.
  */
 class NotesAndSyncBoardRepo(
     private val context: Context,
-    private val crypto: ZeroKnowledgeCrypto,
-    private val db: EncryptedVaultDb
+    private val crypto: VaultCryptoEngine,
+    private val db: EncryptedVaultDb,
+    private val memoirMapper: MemoirPayloadMapper = EcosystemIntegrationRegistry.memoirPayloadMapper,
+    private val syncBoardMapper: SyncBoardPayloadMapper = EcosystemIntegrationRegistry.syncBoardPayloadMapper
 ) {
     fun saveMemoirEntry(
         title: String,
@@ -36,19 +45,16 @@ class NotesAndSyncBoardRepo(
     ): MemoirEntry {
         val entryId = "mem_${UUID.randomUUID()}"
         val now = Instant.now().toString()
-        val payload = JSONObject()
-            .put("id", entryId)
-            .put("entryId", entryId)
-            .put("dayKey", dayKey)
-            .put("titlePreview", title.trim())
-            .put("excerpt", body.trim().take(160))
-            .put("body", body.trim())
-            .put("mood", mood)
-            .put("createdAt", now)
-            .put("updatedAt", now)
-            .put("deletedAt", JSONObject.NULL)
-            .put("rev", 1)
-            .put("deviceId", deviceId)
+        val payload = memoirMapper.toPayloadJson(
+            entryId = entryId,
+            dayKey = dayKey,
+            title = title,
+            body = body,
+            mood = mood,
+            nowIso = now,
+            deviceId = deviceId,
+            rev = 1
+        )
 
         val env = crypto.encryptJsonEnvelope(
             domain = SyncModule.MEMOIR.domain,
@@ -66,16 +72,7 @@ class NotesAndSyncBoardRepo(
         return db.getEnvelopesByNamespace(SyncModule.MEMOIR.namespace).mapNotNull { env ->
             try {
                 val o = crypto.decryptJsonEnvelope(SyncModule.MEMOIR.domain, env)
-                if (!o.isNull("deletedAt") && o.optString("deletedAt").isNotEmpty()) return@mapNotNull null
-                MemoirEntry(
-                    entryId = o.optString("entryId", o.getString("id")),
-                    dayKey = o.optString("dayKey"),
-                    titlePreview = o.optString("titlePreview"),
-                    body = o.optString("body", o.optString("excerpt")),
-                    mood = o.optString("mood", "آرام"),
-                    updatedAt = o.optString("updatedAt"),
-                    rev = o.optInt("rev", 1)
-                )
+                memoirMapper.fromPayloadJson(o)
             } catch (_: Exception) {
                 null
             }
@@ -97,21 +94,19 @@ class NotesAndSyncBoardRepo(
         val normFolder = DriveFileManagerLogic.normalizePath(folderPath)
         val computedSize = if (sizeBytes > 0L) sizeBytes else content.toByteArray(StandardCharsets.UTF_8).size.toLong()
 
-        val payload = JSONObject()
-            .put("id", id)
-            .put("kind", "syncboard_doc")
-            .put("title", title.trim())
-            .put("docType", type.name)
-            .put("content", content)
-            .put("mimeType", mimeType)
-            .put("sourceAppHint", sourceAppHint)
-            .put("folderPath", normFolder)
-            .put("sizeBytes", computedSize)
-            .put("createdAt", now)
-            .put("updatedAt", now)
-            .put("deletedAt", JSONObject.NULL)
-            .put("rev", 1)
-            .put("deviceId", deviceId)
+        val payload = syncBoardMapper.documentToPayloadJson(
+            id = id,
+            title = title,
+            type = type,
+            content = content,
+            mimeType = mimeType,
+            sourceAppHint = sourceAppHint,
+            folderPath = normFolder,
+            sizeBytes = computedSize,
+            nowIso = now,
+            deviceId = deviceId,
+            rev = 1
+        )
 
         val env = crypto.encryptJsonEnvelope(
             domain = SyncModule.SYNCBOARD.domain,
@@ -180,16 +175,14 @@ class NotesAndSyncBoardRepo(
         val normParent = DriveFileManagerLogic.normalizePath(parentPath)
         val id = "fld_${UUID.randomUUID()}"
         val now = Instant.now().toString()
-        val payload = JSONObject()
-            .put("id", id)
-            .put("kind", "drive_folder")
-            .put("name", cleanName)
-            .put("parentPath", normParent)
-            .put("createdAt", now)
-            .put("updatedAt", now)
-            .put("deletedAt", JSONObject.NULL)
-            .put("rev", 1)
-            .put("deviceId", deviceId)
+        val payload = syncBoardMapper.folderToPayloadJson(
+            id = id,
+            name = cleanName,
+            parentPath = normParent,
+            nowIso = now,
+            deviceId = deviceId,
+            rev = 1
+        )
 
         val env = crypto.encryptJsonEnvelope(
             domain = SyncModule.SYNCBOARD.domain,
@@ -207,15 +200,7 @@ class NotesAndSyncBoardRepo(
         return db.getEnvelopesByNamespace(SyncModule.SYNCBOARD.namespace).mapNotNull { env ->
             try {
                 val o = crypto.decryptJsonEnvelope(SyncModule.SYNCBOARD.domain, env)
-                if (!o.isNull("deletedAt") && o.optString("deletedAt").isNotEmpty()) return@mapNotNull null
-                if (o.optString("kind") != "drive_folder") return@mapNotNull null
-                VaultDriveFolder(
-                    id = o.getString("id"),
-                    name = o.optString("name", "Folder"),
-                    parentPath = DriveFileManagerLogic.normalizePath(o.optString("parentPath", "/")),
-                    updatedAt = o.optString("updatedAt"),
-                    rev = o.optInt("rev", 1)
-                )
+                syncBoardMapper.folderFromPayloadJson(o)
             } catch (_: Exception) {
                 null
             }
@@ -295,28 +280,7 @@ class NotesAndSyncBoardRepo(
         return db.getEnvelopesByNamespace(SyncModule.SYNCBOARD.namespace).mapNotNull { env ->
             try {
                 val o = crypto.decryptJsonEnvelope(SyncModule.SYNCBOARD.domain, env)
-                if (!o.isNull("deletedAt") && o.optString("deletedAt").isNotEmpty()) return@mapNotNull null
-                val kind = o.optString("kind", "syncboard_doc")
-                if (kind == "drive_folder" || kind == "launcher_layout") return@mapNotNull null
-                val type = runCatching {
-                    SyncBoardDocType.valueOf(o.optString("docType", "MARKDOWN"))
-                }.getOrDefault(SyncBoardDocType.MARKDOWN)
-                val content = o.optString("content")
-                val sizeBytes = o.optLong("sizeBytes", 0L).let { s ->
-                    if (s > 0L) s else content.toByteArray(StandardCharsets.UTF_8).size.toLong()
-                }
-                SyncBoardDocument(
-                    id = o.getString("id"),
-                    title = o.optString("title"),
-                    type = type,
-                    content = content,
-                    mimeType = o.optString("mimeType", defaultMime(type)),
-                    sourceAppHint = o.optString("sourceAppHint", "VaultSync"),
-                    updatedAt = o.optString("updatedAt"),
-                    rev = o.optInt("rev", 1),
-                    folderPath = DriveFileManagerLogic.normalizePath(o.optString("folderPath", "/")),
-                    sizeBytes = sizeBytes
-                )
+                syncBoardMapper.documentFromPayloadJson(o, ::defaultMime)
             } catch (_: Exception) {
                 null
             }

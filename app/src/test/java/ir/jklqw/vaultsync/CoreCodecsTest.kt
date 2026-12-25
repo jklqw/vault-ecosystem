@@ -12,6 +12,12 @@ import ir.jklqw.vaultsync.core.model.MessagesMetaState
 import ir.jklqw.vaultsync.core.model.MessengerThreadItem
 import ir.jklqw.vaultsync.core.model.PhoneFossifyLogic
 import ir.jklqw.vaultsync.core.model.SmsVaultEntry
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoRegistry
+import ir.jklqw.vaultsync.core.integration.DefaultMemoirPayloadMapper
+import ir.jklqw.vaultsync.core.integration.DefaultSyncBoardPayloadMapper
+import ir.jklqw.vaultsync.core.integration.EcosystemEndpointDefaults
+import ir.jklqw.vaultsync.core.integration.EcosystemIntegrationRegistry
+import ir.jklqw.vaultsync.core.model.EncryptedEnvelope
 import ir.jklqw.vaultsync.core.model.SyncBoardDocType
 import ir.jklqw.vaultsync.core.model.SyncBoardDocument
 import ir.jklqw.vaultsync.core.model.BookmarkItem
@@ -894,5 +900,43 @@ class CoreCodecsTest {
         assertEquals(AppVisualScale.LARGE, HuffmanSubtreeEngine.resolveScaleForUsage(10, 12))
         assertEquals(AppVisualScale.MEDIUM, HuffmanSubtreeEngine.resolveScaleForUsage(2, 12))
         assertEquals(AppVisualScale.COMPACT, HuffmanSubtreeEngine.resolveScaleForUsage(0, 12))
+    }
+
+    @Test
+    fun ecosystemIntegrationRegistriesAndEnvelopeMetadataSupportPluggableSwap() {
+        val defaultEngine = VaultCryptoRegistry.createEngine()
+        assertEquals("PBKDF2-SHA256", defaultEngine.kdf.algorithm)
+        assertEquals(600_000, defaultEngine.kdf.iterations)
+        assertFalse(defaultEngine.isUnlocked)
+        assertFalse(defaultEngine.createNewInstance().isUnlocked)
+
+        // Forward-compatible EncryptedEnvelope defaults preserve v1 compatibility while carrying optional PQC metadata
+        val v1Env = EncryptedEnvelope(
+            v = 1,
+            id = "rec_1",
+            namespace = "memoir",
+            iv = "AAAA",
+            ciphertext = "BBBB",
+            updatedAt = "2026-12-31T00:00:00Z"
+        )
+        assertEquals("AES-256-GCM", v1Env.alg)
+        assertEquals("", v1Env.kemCiphertext)
+        assertEquals("", v1Env.keyId)
+
+        val pqEnv = v1Env.copy(
+            v = 2,
+            alg = "ML-KEM-768+X25519+AES-256-GCM",
+            kemCiphertext = "KEM_B64",
+            keyId = "epoch_1"
+        )
+        assertEquals("ML-KEM-768+X25519+AES-256-GCM", pqEnv.alg)
+        assertEquals("KEM_B64", pqEnv.kemCiphertext)
+        assertEquals("epoch_1", pqEnv.keyId)
+
+        assertEquals("/api/v1/blobs", EcosystemEndpointDefaults.DRIVE_BLOBS_PATH)
+        assertEquals(DefaultMemoirPayloadMapper, EcosystemIntegrationRegistry.memoirPayloadMapper)
+        assertEquals(DefaultSyncBoardPayloadMapper, EcosystemIntegrationRegistry.syncBoardPayloadMapper)
+        VaultCryptoRegistry.resetToDefault()
+        EcosystemIntegrationRegistry.resetToDefaults()
     }
 }

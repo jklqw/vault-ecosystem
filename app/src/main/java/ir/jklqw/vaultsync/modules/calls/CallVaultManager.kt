@@ -6,7 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.CallLog
 import android.telecom.TelecomManager
-import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
 import ir.jklqw.vaultsync.core.model.CallVaultEntry
 import ir.jklqw.vaultsync.core.model.SyncModule
 import ir.jklqw.vaultsync.core.storage.EncryptedVaultDb
@@ -19,7 +19,7 @@ import java.time.Instant
  */
 class CallVaultManager(
     private val context: Context,
-    private val crypto: ZeroKnowledgeCrypto,
+    private val crypto: VaultCryptoEngine,
     private val db: EncryptedVaultDb
 ) {
     fun collectCallLogs(deviceId: String, maxItems: Int = 200): Int {

@@ -2,7 +2,7 @@ package ir.jklqw.vaultsync.modules.contacts
 
 import android.content.Context
 import android.provider.ContactsContract
-import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
+import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
 import ir.jklqw.vaultsync.core.model.ContactVaultEntry
 import ir.jklqw.vaultsync.core.model.SyncModule
 import ir.jklqw.vaultsync.core.model.toStringList
@@ -18,7 +18,7 @@ import java.util.UUID
  */
 class ContactsSyncCollector(
     private val context: Context,
-    private val crypto: ZeroKnowledgeCrypto,
+    private val crypto: VaultCryptoEngine,
     private val db: EncryptedVaultDb
 ) {
     fun collectAndEncrypt(deviceId: String, maxItems: Int = 500): Int {
