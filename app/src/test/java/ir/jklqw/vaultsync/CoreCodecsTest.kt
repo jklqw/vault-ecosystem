@@ -21,7 +21,15 @@ import ir.jklqw.vaultsync.core.launcher.HomeItem
 import ir.jklqw.vaultsync.core.launcher.HomeWorkspaceLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherAppsLogic
+import ir.jklqw.vaultsync.core.launcher.LauncherBackupBundle
+import ir.jklqw.vaultsync.core.launcher.LauncherBackupCodec
+import ir.jklqw.vaultsync.core.launcher.LauncherDoubleTapAction
+import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyConfig
+import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
+import ir.jklqw.vaultsync.core.launcher.LauncherSwipeDownAction
 import ir.jklqw.vaultsync.core.launcher.LauncherWorkspaceConfig
+import ir.jklqw.vaultsync.core.launcher.SpotlightResult
+import ir.jklqw.vaultsync.core.launcher.UniversalSearchEngine
 import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
 import java.time.LocalDate
 import java.time.YearMonth
@@ -485,5 +493,80 @@ class CoreCodecsTest {
         assertEquals(1, ws.pages.size)
 
         assertEquals(VaultThemeMode.WALLPAPER, VaultThemeMode.fromStored("WALLPAPER"))
+    }
+
+    @Test
+    fun universalSearchEngineEvaluatesMathDetectsUrlsAndRespectsVaultLock() {
+        assertEquals("360", UniversalSearchEngine.evaluateMathExpression("24 * 15"))
+        assertEquals("5", UniversalSearchEngine.evaluateMathExpression("(10 + 5) / 3"))
+        assertEquals("3.5", UniversalSearchEngine.evaluateMathExpression("7 / 2"))
+        assertEquals(null, UniversalSearchEngine.evaluateMathExpression("hello world"))
+        assertEquals(null, UniversalSearchEngine.evaluateMathExpression("10 / 0"))
+
+        assertEquals("https://jklqw.ir", UniversalSearchEngine.detectUrl("jklqw.ir"))
+        assertEquals("https://example.com/a", UniversalSearchEngine.detectUrl("https://example.com/a"))
+        assertEquals(null, UniversalSearchEngine.detectUrl("not a url"))
+
+        val apps = listOf(
+            LauncherAppEntry("com.secret.app", ".Main", "SecretApp"),
+            LauncherAppEntry("org.browser", ".Main", "Browser")
+        )
+        val contacts = listOf(ContactVaultEntry("c1", "Secret Contact", listOf("+98912"), emptyList(), ""))
+
+        // While locked: hidden app and encrypted contacts MUST NOT appear!
+        val lockedRes = UniversalSearchEngine.search(
+            rawQuery = "secret",
+            isVaultLocked = true,
+            apps = apps,
+            hiddenPackages = setOf("com.secret.app"),
+            contacts = contacts,
+            files = emptyList(),
+            memoirs = emptyList(),
+            bookmarks = emptyList()
+        )
+        assertTrue(lockedRes.none { it is SpotlightResult.AppResult && it.app.packageName == "com.secret.app" })
+        assertTrue(lockedRes.none { it is SpotlightResult.ContactResult })
+
+        // While unlocked: both appear
+        val unlockedRes = UniversalSearchEngine.search(
+            rawQuery = "secret",
+            isVaultLocked = false,
+            apps = apps,
+            hiddenPackages = setOf("com.secret.app"),
+            contacts = contacts,
+            files = emptyList(),
+            memoirs = emptyList(),
+            bookmarks = emptyList()
+        )
+        assertTrue(unlockedRes.any { it is SpotlightResult.AppResult && it.app.packageName == "com.secret.app" })
+        assertTrue(unlockedRes.any { it is SpotlightResult.ContactResult })
+    }
+
+    @Test
+    fun launcherPrivacyLogicAndBackupCodecRoundTripCleanly() {
+        var priv = LauncherPrivacyConfig()
+        priv = LauncherPrivacyLogic.toggleHidden(priv, "com.stealth.app")
+        priv = LauncherPrivacyLogic.toggleLocked(priv, "com.bank.app")
+
+        assertTrue(LauncherPrivacyLogic.requiresVaultUnlockToLaunch("com.bank.app", isVaultLocked = true, config = priv))
+        assertTrue(LauncherPrivacyLogic.requiresVaultUnlockToLaunch("com.stealth.app", isVaultLocked = true, config = priv))
+        assertTrue(!LauncherPrivacyLogic.requiresVaultUnlockToLaunch("com.bank.app", isVaultLocked = false, config = priv))
+        assertTrue(!LauncherPrivacyLogic.requiresVaultUnlockToLaunch("com.normal.app", isVaultLocked = true, config = priv))
+
+        val bundle = LauncherBackupBundle(
+            dashboard = OverviewDashboardConfig.defaultConfig(),
+            workspace = LauncherWorkspaceConfig.defaultConfig(),
+            privacy = priv,
+            speedDials = mapOf("2" to "+989121112233")
+        )
+        val encoded = LauncherBackupCodec.encode(bundle)
+        val decoded = LauncherBackupCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(setOf("com.stealth.app"), decoded!!.privacy.hiddenPackages)
+        assertEquals(setOf("com.bank.app"), decoded.privacy.lockedPackages)
+        assertEquals("+989121112233", decoded.speedDials["2"])
+
+        assertEquals(LauncherSwipeDownAction.SEARCH, LauncherSwipeDownAction.fromStored("UNKNOWN"))
+        assertEquals(LauncherDoubleTapAction.LOCK_VAULT, LauncherDoubleTapAction.fromStored(null))
     }
 }

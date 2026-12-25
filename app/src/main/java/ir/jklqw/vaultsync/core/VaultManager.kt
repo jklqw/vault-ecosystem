@@ -23,7 +23,11 @@ import ir.jklqw.vaultsync.core.model.MessagesMetaState
 import ir.jklqw.vaultsync.core.storage.DashboardPrefsStore
 import ir.jklqw.vaultsync.core.storage.MessagesMetaStore
 import ir.jklqw.vaultsync.core.launcher.InstalledAppsRepository
+import ir.jklqw.vaultsync.core.launcher.LauncherBackupBundle
+import ir.jklqw.vaultsync.core.launcher.LauncherBackupCodec
+import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyConfig
 import ir.jklqw.vaultsync.core.launcher.LauncherWorkspaceConfig
+import ir.jklqw.vaultsync.core.storage.LauncherPrivacyStore
 import ir.jklqw.vaultsync.core.storage.LauncherWorkspaceStore
 import ir.jklqw.vaultsync.core.storage.PhonePrefsStore
 import ir.jklqw.vaultsync.core.storage.EncryptedVaultDb
@@ -62,6 +66,7 @@ class VaultManager(private val context: Context) {
     val messagesMetaStore = MessagesMetaStore(context)
     val phonePrefsStore = PhonePrefsStore(context)
     val launcherWorkspaceStore = LauncherWorkspaceStore(context)
+    val launcherPrivacyStore = LauncherPrivacyStore(context)
     val installedAppsRepo = InstalledAppsRepository(context)
 
     private val localMockTransport = LocalMockDriveTransport(context)
@@ -297,6 +302,7 @@ class VaultManager(private val context: Context) {
         db.setMeta(META_VERIFIER, imported.verifier.toJson().toString())
         imported.envelopes.forEach { db.putEnvelope(it) }
         unlock(passphrase)
+        restoreLauncherLayoutFromEncryptedVault()
         return imported.envelopes.size
     }
 
@@ -343,7 +349,10 @@ class VaultManager(private val context: Context) {
     fun saveAccountProfiles(profiles: List<VaultAccountProfile>) = accountProfileStore.save(profiles)
 
     fun loadDashboardConfig(): OverviewDashboardConfig = dashboardPrefsStore.load()
-    fun saveDashboardConfig(cfg: OverviewDashboardConfig) = dashboardPrefsStore.save(cfg)
+    fun saveDashboardConfig(cfg: OverviewDashboardConfig) {
+        dashboardPrefsStore.save(cfg)
+        persistEncryptedLauncherBackupIfUnlocked()
+    }
 
     fun loadMessagesMeta(): MessagesMetaState = messagesMetaStore.load()
     fun saveMessagesMeta(meta: MessagesMetaState) = messagesMetaStore.save(meta)
@@ -355,7 +364,60 @@ class VaultManager(private val context: Context) {
     fun saveSpeedDials(map: Map<String, String>) = phonePrefsStore.saveSpeedDials(map)
 
     fun loadLauncherWorkspace(): LauncherWorkspaceConfig = launcherWorkspaceStore.load()
-    fun saveLauncherWorkspace(cfg: LauncherWorkspaceConfig) = launcherWorkspaceStore.save(cfg)
+    fun saveLauncherWorkspace(cfg: LauncherWorkspaceConfig) {
+        launcherWorkspaceStore.save(cfg)
+        persistEncryptedLauncherBackupIfUnlocked()
+    }
+
+    fun loadLauncherPrivacy(): LauncherPrivacyConfig = launcherPrivacyStore.load()
+    fun saveLauncherPrivacy(cfg: LauncherPrivacyConfig) {
+        launcherPrivacyStore.save(cfg)
+        persistEncryptedLauncherBackupIfUnlocked()
+    }
+
+    fun persistEncryptedLauncherBackupIfUnlocked() {
+        if (!crypto.isUnlocked) return
+        runCatching {
+            val now = java.time.Instant.now().toString()
+            val payload = LauncherBackupCodec.encode(
+                LauncherBackupBundle(
+                    dashboard = loadDashboardConfig(),
+                    workspace = loadLauncherWorkspace(),
+                    privacy = loadLauncherPrivacy(),
+                    speedDials = loadSpeedDials()
+                )
+            )
+                .put("createdAt", now)
+                .put("updatedAt", now)
+                .put("deletedAt", JSONObject.NULL)
+                .put("rev", 1)
+                .put("deviceId", getOrCreateDeviceId())
+            val env = crypto.encryptJsonEnvelope(
+                domain = SyncModule.SYNCBOARD.domain,
+                namespace = SyncModule.SYNCBOARD.namespace,
+                id = LauncherBackupCodec.VAULT_RECORD_ID,
+                payload = payload,
+                updatedAt = now
+            )
+            db.putEnvelope(env)
+        }
+    }
+
+    fun restoreLauncherLayoutFromEncryptedVault(): Boolean {
+        if (!crypto.isUnlocked) return false
+        val env = db.getEnvelope(SyncModule.SYNCBOARD.namespace, LauncherBackupCodec.VAULT_RECORD_ID) ?: return false
+        return try {
+            val obj = crypto.decryptJsonEnvelope(SyncModule.SYNCBOARD.domain, env)
+            val bundle = LauncherBackupCodec.decode(obj) ?: return false
+            dashboardPrefsStore.save(bundle.dashboard)
+            launcherWorkspaceStore.save(bundle.workspace)
+            launcherPrivacyStore.save(bundle.privacy)
+            phonePrefsStore.saveSpeedDials(bundle.speedDials)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     companion object {
         private const val META_SALT = "vault_salt_b64"

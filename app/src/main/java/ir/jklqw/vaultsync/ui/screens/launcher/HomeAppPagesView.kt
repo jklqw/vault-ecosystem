@@ -55,6 +55,8 @@ import androidx.compose.ui.window.DialogProperties
 import ir.jklqw.vaultsync.core.launcher.HomeAppPage
 import ir.jklqw.vaultsync.core.launcher.HomeItem
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
+import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyConfig
+import ir.jklqw.vaultsync.core.launcher.PackageNotificationBadge
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,6 +74,8 @@ fun HomeAppPageView(
     pageIndex: Int,
     canRemovePage: Boolean,
     allApps: List<LauncherAppEntry>,
+    privacyConfig: LauncherPrivacyConfig = LauncherPrivacyConfig(),
+    notificationBadges: Map<String, PackageNotificationBadge> = emptyMap(),
     firewallRunning: Boolean,
     firewallBypassPackages: Set<String>,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
@@ -196,8 +200,10 @@ fun HomeAppPageView(
                                         val entry = item.toLauncherEntry()
                                         AppIconTile(
                                             app = entry,
-                                            firewallRunning = firewallRunning,
+                                            firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
                                             isBypassed = item.packageName in firewallBypassPackages,
+                                            isAppLocked = item.packageName in privacyConfig.lockedPackages,
+                                            notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[item.packageName]?.count ?: 0 else 0,
                                             loadIcon = loadIcon,
                                             onClick = { onLaunchApp(entry) },
                                             onLongClick = {
@@ -447,6 +453,8 @@ private fun FolderIconTile(
 private fun AppFolderDialog(
     folder: HomeItem.AppFolder,
     allApps: List<LauncherAppEntry>,
+    privacyConfig: LauncherPrivacyConfig = LauncherPrivacyConfig(),
+    notificationBadges: Map<String, PackageNotificationBadge> = emptyMap(),
     firewallRunning: Boolean,
     firewallBypassPackages: Set<String>,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,

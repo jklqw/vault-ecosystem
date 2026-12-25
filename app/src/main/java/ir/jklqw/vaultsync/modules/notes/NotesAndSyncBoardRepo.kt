@@ -296,7 +296,8 @@ class NotesAndSyncBoardRepo(
             try {
                 val o = crypto.decryptJsonEnvelope(SyncModule.SYNCBOARD.domain, env)
                 if (!o.isNull("deletedAt") && o.optString("deletedAt").isNotEmpty()) return@mapNotNull null
-                if (o.optString("kind", "syncboard_doc") == "drive_folder") return@mapNotNull null
+                val kind = o.optString("kind", "syncboard_doc")
+                if (kind == "drive_folder" || kind == "launcher_layout") return@mapNotNull null
                 val type = runCatching {
                     SyncBoardDocType.valueOf(o.optString("docType", "MARKDOWN"))
                 }.getOrDefault(SyncBoardDocType.MARKDOWN)

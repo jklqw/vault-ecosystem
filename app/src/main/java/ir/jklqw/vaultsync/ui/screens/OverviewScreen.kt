@@ -3,7 +3,12 @@ package ir.jklqw.vaultsync.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import android.appwidget.AppWidgetHostView
+import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +26,9 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.graphics.ImageBitmap
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
+import ir.jklqw.vaultsync.core.launcher.HostedAndroidWidgetInfo
+import ir.jklqw.vaultsync.core.launcher.PackageNotificationBadge
+import ir.jklqw.vaultsync.ui.screens.launcher.AndroidWidgetsHostSection
 import ir.jklqw.vaultsync.ui.screens.launcher.HomeAppPageView
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -115,7 +123,16 @@ fun OverviewScreen(
     onRemoveHomePage: (pageIndex: Int) -> Unit = {},
     onToggleFirewallBypass: (packageName: String) -> Unit = {},
     onOpenAppInfo: (LauncherAppEntry) -> Unit = {},
-    onOpenAppDrawer: () -> Unit = {}
+    onOpenAppDrawer: () -> Unit = {},
+    onOpenSpotlight: () -> Unit = {},
+    onSwipeDownGesture: () -> Unit = {},
+    onDoubleTapGesture: () -> Unit = {},
+    notificationBadges: Map<String, PackageNotificationBadge> = emptyMap(),
+    hostedAndroidWidgets: List<HostedAndroidWidgetInfo> = emptyList(),
+    createAndroidWidgetView: (Context, HostedAndroidWidgetInfo) -> AppWidgetHostView? = { _, _ -> null },
+    onPickAndroidWidget: () -> Unit = {},
+    onCycleAndroidWidgetHeight: (appWidgetId: Int) -> Unit = {},
+    onRemoveAndroidWidget: (appWidgetId: Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     var isEditing by remember { mutableStateOf(false) }
@@ -187,10 +204,26 @@ fun OverviewScreen(
             .fillMaxSize()
             .background(OneUiColors.OledBlack)
     ) {
-        // Shared Top Account Bar + Page Indicator across Launcher Home Pages
+        // Shared Top Account Bar + Page Indicator (supports Swipe-Down & Double-Tap Launcher Gestures)
+        var headerDragY by remember { mutableStateOf(0f) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (headerDragY > 42f) onSwipeDownGesture()
+                            headerDragY = 0f
+                        },
+                        onDragCancel = { headerDragY = 0f },
+                        onVerticalDrag = { _, dy ->
+                            if (dy > 0f) headerDragY += dy
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = { onDoubleTapGesture() })
+                }
                 .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -200,6 +233,17 @@ fun OverviewScreen(
                 busy = state.busy,
                 onOpenAccountMenu = if (isVaultLocked) onRequestUnlock else onOpenAccountMenu,
                 extraActions = {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(OneUiColors.CardSurface)
+                            .border(1.dp, OneUiColors.Hairline, RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenSpotlight)
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                    ) {
+                        Text("⌕", color = OneUiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+
                     if (isVaultLocked) {
                         Box(
                             modifier = Modifier
@@ -391,6 +435,32 @@ fun OverviewScreen(
             }
         }
 
+        AndroidWidgetsHostSection(
+            widgets = hostedAndroidWidgets,
+            isEditing = isEditing,
+            createHostView = createAndroidWidgetView,
+            onCycleHeight = onCycleAndroidWidgetHeight,
+            onRemoveWidget = onRemoveAndroidWidget
+        )
+
+        if (isEditing) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                TextButton(onClick = onPickAndroidWidget) {
+                    Text(
+                        text = "+ Add Android System / App Widget",
+                        color = OneUiColors.SimBlue,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
         if (!isEditing && dashboard.availableToAdd().isNotEmpty()) {
             Box(
                 modifier = Modifier
@@ -417,6 +487,8 @@ fun OverviewScreen(
                         pageIndex = appPageIdx,
                         canRemovePage = appPages.size > 1,
                         allApps = state.launcherApps,
+                        privacyConfig = state.launcherPrivacy,
+                        notificationBadges = notificationBadges,
                         firewallRunning = firewallRunning,
                         firewallBypassPackages = state.serverConfig.firewallBypassPackages,
                         loadIcon = loadAppIcon,

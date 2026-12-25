@@ -17,3 +17,8 @@
 - Enable **VaultSync VpnService Firewall** (tab **Drive**).
 - Blocked UDP:53 DNS lookups are parsed via `IpPacketParser` (RFC 1035) and logged with the exact blocked domain name in `TrafficAuditLog`.
 - Outbound Drive & Website AI sockets bypass the local TUN sink **only** after `VaultFirewallVpnService.protectIfAllowed()` confirms IP allowlist match, followed by TLS SPKI SHA-256 pinning and `X-Server-Signature` verification.
+
+## 4. Android Home Launcher Privacy Guarantees
+- `QUERY_ALL_PACKAGES` is used exclusively on-device inside `InstalledAppsRepository` to render the App Drawer and never leaves the phone.
+- `VaultNotificationListenerService` is strictly opt-in and RAM-only (`MutableStateFlow`); notification titles are never persisted to SQLite, SharedPreferences, or transmitted over any network.
+- Dual-Mode Lock dynamically enables `FLAG_SECURE` whenever the Vault is unlocked and hides all Stealth Hidden Apps and encrypted Vault records from Spotlight Search and App Drawer whenever the Vault is locked.

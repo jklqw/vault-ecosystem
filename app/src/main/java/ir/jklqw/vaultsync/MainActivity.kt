@@ -2,6 +2,7 @@ package ir.jklqw.vaultsync
 
 import android.Manifest
 import android.app.role.RoleManager
+import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
@@ -49,9 +50,17 @@ import ir.jklqw.vaultsync.ui.VaultViewModel
 import ir.jklqw.vaultsync.ui.components.AccountAvatarButton
 import ir.jklqw.vaultsync.ui.components.AccountMenuDialog
 import ir.jklqw.vaultsync.core.launcher.HomeWorkspaceLogic
+import ir.jklqw.vaultsync.core.launcher.HostedAndroidWidgetInfo
+import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
+import ir.jklqw.vaultsync.core.launcher.LauncherDoubleTapAction
+import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
+import ir.jklqw.vaultsync.core.launcher.LauncherSwipeDownAction
+import ir.jklqw.vaultsync.core.launcher.VaultAppWidgetManager
+import ir.jklqw.vaultsync.core.launcher.VaultNotificationListenerService
 import ir.jklqw.vaultsync.ui.components.FloatingIslandBar
 import ir.jklqw.vaultsync.ui.components.QuickUnlockDialog
 import ir.jklqw.vaultsync.ui.screens.launcher.AppDrawerScreen
+import ir.jklqw.vaultsync.ui.screens.launcher.LauncherSearchSheet
 import ir.jklqw.vaultsync.ui.navigation.PrimarySection
 import ir.jklqw.vaultsync.ui.screens.OverviewScreen
 import ir.jklqw.vaultsync.ui.screens.SettingsScreen
@@ -72,6 +81,9 @@ class MainActivity : ComponentActivity() {
     private var pendingExportKind: String = "bootstrap"
     private var pendingExportDocId: String? = null
     private var pendingUploadFolderPath: String = "/"
+    private lateinit var widgetHostManager: VaultAppWidgetManager
+    private val hostedAndroidWidgetsState = mutableStateOf<List<HostedAndroidWidgetInfo>>(emptyList())
+    private var pendingAppWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -118,8 +130,50 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+
+    private val appWidgetConfigureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val id = pendingAppWidgetId
+        pendingAppWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+        if (result.resultCode == RESULT_OK && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            hostedAndroidWidgetsState.value = widgetHostManager.persistWidget(id)
+        } else if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            widgetHostManager.deleteWidgetId(id)
+        }
+    }
+
+    private val appWidgetPickLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val id = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingAppWidgetId)
+            ?: pendingAppWidgetId
+        if (result.resultCode == RESULT_OK && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            val info = widgetHostManager.getProviderInfo(id)
+            if (info?.configure != null) {
+                pendingAppWidgetId = id
+                val cfgIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
+                    component = info.configure
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                }
+                runCatching { appWidgetConfigureLauncher.launch(cfgIntent) }.onFailure {
+                    hostedAndroidWidgetsState.value = widgetHostManager.persistWidget(id)
+                    pendingAppWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+                }
+            } else {
+                hostedAndroidWidgetsState.value = widgetHostManager.persistWidget(id)
+                pendingAppWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+            }
+        } else if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            widgetHostManager.deleteWidgetId(id)
+            pendingAppWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        widgetHostManager = VaultAppWidgetManager(this)
+        hostedAndroidWidgetsState.value = widgetHostManager.loadHostedWidgets()
 
         // Dynamic FLAG_SECURE is managed inside setContent based on VaultLockState
 
@@ -130,6 +184,9 @@ class MainActivity : ComponentActivity() {
             val activeTheme = VaultThemeMode.fromStored(state.serverConfig.themeMode)
             VaultSyncTheme(themeMode = activeTheme) {
                 val firewallRunning by VaultFirewallVpnService.isRunning.collectAsState()
+                val notificationBadges by VaultNotificationListenerService.badges.collectAsState()
+                val notifListenerConnected by VaultNotificationListenerService.isConnected.collectAsState()
+                val hostedAndroidWidgets by hostedAndroidWidgetsState
                 val isVaultLocked = state.lockState != VaultLockState.UNLOCKED
                 val showFullScreenLock = state.lockState == VaultLockState.UNINITIALIZED ||
                     (isVaultLocked && !state.serverConfig.launcherDualModeLock)
@@ -192,6 +249,12 @@ class MainActivity : ComponentActivity() {
                             onRequestDialerRole = { requestSystemRole(RoleManager.ROLE_DIALER) },
                             onRequestSmsRole = { requestSystemRole(RoleManager.ROLE_SMS) },
                             onRequestHomeRole = ::requestHomeLauncherRole,
+                            onOpenNotificationAccess = ::openNotificationListenerSettings,
+                            onToggleFirewallDots = viewModel::setShowFirewallDots,
+                            onToggleNotificationDots = viewModel::setShowNotificationDots,
+                            onBackupLauncherLayout = viewModel::backupLauncherLayoutToVault,
+                            onRestoreLauncherLayout = viewModel::restoreLauncherLayoutFromVault,
+                            notificationAccessConnected = notifListenerConnected,
                             onOpenInitialSetup = {
                                 viewModel.closeSettings()
                                 viewModel.openInitialSetup()
@@ -207,6 +270,7 @@ class MainActivity : ComponentActivity() {
                     var showAccountMenu by remember { mutableStateOf(false) }
                     var quickUnlockReason by remember { mutableStateOf<String?>(null) }
                     var pendingSectionAfterUnlock by remember { mutableStateOf<PrimarySection?>(null) }
+                    var pendingAppAfterUnlock by remember { mutableStateOf<LauncherAppEntry?>(null) }
 
                     LaunchedEffect(state.lockState) {
                         if (state.lockState == VaultLockState.UNLOCKED && quickUnlockReason != null) {
@@ -215,6 +279,19 @@ class MainActivity : ComponentActivity() {
                                 viewModel.openSection(target)
                                 pendingSectionAfterUnlock = null
                             }
+                            pendingAppAfterUnlock?.let { app ->
+                                viewModel.launchInstalledApp(app)
+                                pendingAppAfterUnlock = null
+                            }
+                        }
+                    }
+
+                    fun launchAppWithPrivacyGate(app: LauncherAppEntry) {
+                        if (LauncherPrivacyLogic.requiresVaultUnlockToLaunch(app.packageName, isVaultLocked, state.launcherPrivacy)) {
+                            pendingAppAfterUnlock = app
+                            quickUnlockReason = "Unlock VaultSync to launch protected app «${app.label}»"
+                        } else {
+                            viewModel.launchInstalledApp(app)
                         }
                     }
 
@@ -302,7 +379,7 @@ class MainActivity : ComponentActivity() {
                                     homeResetNonce = state.homeResetNonce,
                                     onRequestUnlock = { quickUnlockReason = "Unlock VaultSync to view encrypted data" },
                                     loadAppIcon = viewModel::loadAppIcon,
-                                    onLaunchApp = viewModel::launchInstalledApp,
+                                    onLaunchApp = ::launchAppWithPrivacyGate,
                                     onPinAppToPage = viewModel::pinAppToHomePage,
                                     onRemoveHomeItem = viewModel::removeHomeItem,
                                     onCreateHomeFolder = viewModel::createHomeFolder,
@@ -314,7 +391,32 @@ class MainActivity : ComponentActivity() {
                                     onRemoveHomePage = viewModel::removeHomePage,
                                     onToggleFirewallBypass = viewModel::toggleFirewallAppBypass,
                                     onOpenAppInfo = viewModel::openAppInfo,
-                                    onOpenAppDrawer = viewModel::openAppDrawer
+                                    onOpenAppDrawer = viewModel::openAppDrawer,
+                                    onOpenSpotlight = viewModel::openSpotlightSearch,
+                                    onSwipeDownGesture = {
+                                        when (LauncherSwipeDownAction.fromStored(state.serverConfig.swipeDownAction)) {
+                                            LauncherSwipeDownAction.SEARCH -> viewModel.openSpotlightSearch()
+                                            LauncherSwipeDownAction.NOTIFICATIONS -> expandSystemNotificationShade()
+                                        }
+                                    },
+                                    onDoubleTapGesture = {
+                                        when (LauncherDoubleTapAction.fromStored(state.serverConfig.doubleTapHomeAction)) {
+                                            LauncherDoubleTapAction.LOCK_VAULT -> if (!isVaultLocked) viewModel.lockVault()
+                                            LauncherDoubleTapAction.SEARCH -> viewModel.openSpotlightSearch()
+                                            LauncherDoubleTapAction.NONE -> Unit
+                                        }
+                                    },
+                                    notificationBadges = notificationBadges,
+                                    hostedAndroidWidgets = hostedAndroidWidgets,
+                                    createAndroidWidgetView = widgetHostManager::createHostView,
+                                    onPickAndroidWidget = ::launchAndroidWidgetPicker,
+                                    onCycleAndroidWidgetHeight = { id ->
+                                        hostedAndroidWidgetsState.value = widgetHostManager.cycleWidgetHeight(id)
+                                    },
+                                    onRemoveAndroidWidget = { id ->
+                                        widgetHostManager.deleteWidgetId(id)
+                                        hostedAndroidWidgetsState.value = widgetHostManager.loadHostedWidgets()
+                                    }
                                 )
                                 PrimarySection.PHONE -> PhoneScreen(
                                     state = state,
@@ -456,7 +558,7 @@ class MainActivity : ComponentActivity() {
 
                         FloatingIslandBar(
                             navState = state.navState,
-                            hidden = hideBottomIsland || state.showAppDrawer,
+                            hidden = hideBottomIsland || state.showAppDrawer || state.showSpotlightSearch,
                             onSelectPrimary = { target ->
                                 if (isVaultLocked) {
                                     pendingSectionAfterUnlock = target
@@ -487,17 +589,53 @@ class MainActivity : ComponentActivity() {
                                 apps = state.launcherApps,
                                 columns = state.serverConfig.drawerColumns,
                                 pinnedKeys = pinnedKeys,
+                                isVaultLocked = isVaultLocked,
+                                privacyConfig = state.launcherPrivacy,
+                                notificationBadges = notificationBadges,
                                 firewallRunning = firewallRunning,
                                 firewallBypassPackages = state.serverConfig.firewallBypassPackages,
                                 loadIcon = viewModel::loadAppIcon,
                                 loadShortcuts = viewModel::loadAppShortcuts,
-                                onLaunchApp = viewModel::launchInstalledApp,
+                                onLaunchApp = ::launchAppWithPrivacyGate,
                                 onLaunchShortcut = viewModel::launchAppShortcut,
                                 onPinToHome = { app -> viewModel.pinAppToHomePage(0, app) },
+                                onToggleHideApp = viewModel::toggleHideApp,
+                                onToggleLockApp = viewModel::toggleLockApp,
                                 onToggleFirewallBypass = viewModel::toggleFirewallAppBypass,
                                 onOpenAppInfo = viewModel::openAppInfo,
                                 onUninstallApp = viewModel::requestUninstallApp,
                                 onClose = viewModel::closeAppDrawer
+                            )
+                        }
+
+                        if (state.showSpotlightSearch) {
+                            LauncherSearchSheet(
+                                state = state,
+                                isVaultLocked = isVaultLocked,
+                                hiddenPackages = state.launcherPrivacy.hiddenPackages,
+                                loadIcon = viewModel::loadAppIcon,
+                                onLaunchApp = ::launchAppWithPrivacyGate,
+                                onCallNumber = viewModel::placeCall,
+                                onMessageNumber = viewModel::jumpToSmsFromPhone,
+                                onOpenDriveFile = viewModel::openDriveFolderFromSearch,
+                                onOpenMemoir = {
+                                    viewModel.selectNotesSubTab(ir.jklqw.vaultsync.ui.navigation.NotesSubTab.MEMOIR)
+                                },
+                                onAskAi = viewModel::launchQuickAiPromptFromOverview,
+                                onRunCommand = { cmdId ->
+                                    when (cmdId) {
+                                        "lock" -> viewModel.lockVault()
+                                        "firewall" -> {
+                                            if (firewallRunning) VaultFirewallVpnService.stop(this@MainActivity)
+                                            else startVpnFirewall(state.serverConfig.firewallModeAllApps)
+                                        }
+                                        "sync" -> viewModel.syncWithDrive()
+                                        "drawer" -> viewModel.openAppDrawer()
+                                        "settings" -> viewModel.openSettings()
+                                    }
+                                },
+                                onNotify = viewModel::showStatus,
+                                onClose = viewModel::closeSpotlightSearch
                             )
                         }
 
@@ -510,6 +648,7 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = {
                                     quickUnlockReason = null
                                     pendingSectionAfterUnlock = null
+                                    pendingAppAfterUnlock = null
                                     viewModel.clearBanner()
                                 }
                             )
@@ -518,6 +657,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        widgetHostManager.startListening()
+    }
+
+    override fun onStop() {
+        widgetHostManager.stopListening()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -560,6 +709,35 @@ class MainActivity : ComponentActivity() {
             vpnConsentLauncher.launch(prepareIntent)
         } else {
             VaultFirewallVpnService.start(this, allAppsMode)
+        }
+    }
+
+
+    private fun launchAndroidWidgetPicker() {
+        val id = widgetHostManager.allocateWidgetId()
+        pendingAppWidgetId = id
+        runCatching {
+            appWidgetPickLauncher.launch(widgetHostManager.buildPickWidgetIntent(id))
+        }.onFailure {
+            widgetHostManager.deleteWidgetId(id)
+            pendingAppWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+            viewModel.reportError("System widget picker unavailable on this device.")
+        }
+    }
+
+    private fun openNotificationListenerSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }.onFailure {
+            viewModel.reportError("Could not open Notification Access settings.")
+        }
+    }
+
+    private fun expandSystemNotificationShade() {
+        runCatching {
+            val service = getSystemService("statusbar") ?: return
+            val cls = Class.forName("android.app.StatusBarManager")
+            cls.getMethod("expandNotificationsPanel").invoke(service)
         }
     }
 

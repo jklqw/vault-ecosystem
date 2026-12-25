@@ -56,6 +56,8 @@ import ir.jklqw.vaultsync.core.network.TrafficAuditLog
 import ir.jklqw.vaultsync.core.network.TrafficVerdict
 import ir.jklqw.vaultsync.ui.VaultUiState
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
+import ir.jklqw.vaultsync.core.launcher.LauncherDoubleTapAction
+import ir.jklqw.vaultsync.core.launcher.LauncherSwipeDownAction
 import ir.jklqw.vaultsync.ui.theme.VaultThemeMode
 
 private enum class SettingsCategory(val label: String) {
@@ -82,6 +84,12 @@ fun SettingsScreen(
     onRequestDialerRole: () -> Unit,
     onRequestSmsRole: () -> Unit,
     onRequestHomeRole: () -> Unit = {},
+    onOpenNotificationAccess: () -> Unit = {},
+    onToggleFirewallDots: (Boolean) -> Unit = {},
+    onToggleNotificationDots: (Boolean) -> Unit = {},
+    onBackupLauncherLayout: () -> Unit = {},
+    onRestoreLauncherLayout: () -> Unit = {},
+    notificationAccessConnected: Boolean = false,
     onOpenInitialSetup: () -> Unit,
     onSaveConfig: (AllowedServerConfig) -> Unit,
     onStartFirewall: (allAppsMode: Boolean) -> Unit,
@@ -112,6 +120,8 @@ fun SettingsScreen(
     var themeMode by remember(cfg) { mutableStateOf(VaultThemeMode.fromStored(cfg.themeMode)) }
     var dualModeLock by remember(cfg) { mutableStateOf(cfg.launcherDualModeLock) }
     var drawerCols by remember(cfg) { mutableIntStateOf(cfg.drawerColumns) }
+    var swipeDownAction by remember(cfg) { mutableStateOf(LauncherSwipeDownAction.fromStored(cfg.swipeDownAction)) }
+    var doubleTapAction by remember(cfg) { mutableStateOf(LauncherDoubleTapAction.fromStored(cfg.doubleTapHomeAction)) }
     var showAppRules by remember { mutableStateOf(false) }
 
     val logs by TrafficAuditLog.entries.collectAsState()
@@ -140,7 +150,9 @@ fun SettingsScreen(
         onboardingCompleted = cfg.onboardingCompleted,
         themeMode = themeMode.name,
         launcherDualModeLock = dualModeLock,
-        drawerColumns = drawerCols
+        drawerColumns = drawerCols,
+        swipeDownAction = swipeDownAction.name,
+        doubleTapHomeAction = doubleTapAction.name
     )
 
     Column(
@@ -392,6 +404,89 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
+                                Text("Swipe Down on Home Header:", color = OneUiColors.TextSecondary, fontSize = 11.5.sp)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    LauncherSwipeDownAction.entries.forEach { act ->
+                                        val active = swipeDownAction == act
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (active) OneUiColors.IslandActivePill else OneUiColors.CardElevated)
+                                                .clickable {
+                                                    swipeDownAction = act
+                                                    onSaveConfig(buildConfig().copy(swipeDownAction = act.name))
+                                                }
+                                                .padding(vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(act.label, color = if (active) OneUiColors.TextPrimary else OneUiColors.TextSecondary, fontSize = 11.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
+
+                                Text("Double-Tap Home Header:", color = OneUiColors.TextSecondary, fontSize = 11.5.sp)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    LauncherDoubleTapAction.entries.forEach { act ->
+                                        val active = doubleTapAction == act
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (active) OneUiColors.IslandActivePill else OneUiColors.CardElevated)
+                                                .clickable {
+                                                    doubleTapAction = act
+                                                    onSaveConfig(buildConfig().copy(doubleTapHomeAction = act.name))
+                                                }
+                                                .padding(vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(act.label, color = if (active) OneUiColors.TextPrimary else OneUiColors.TextSecondary, fontSize = 11.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Firewall Dots on App Icons", color = OneUiColors.TextPrimary, fontSize = 12.5.sp)
+                                    Switch(checked = state.launcherPrivacy.showFirewallDots, onCheckedChange = onToggleFirewallDots)
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Local Notification Dots on Icons", color = OneUiColors.TextPrimary, fontSize = 12.5.sp)
+                                    Switch(checked = state.launcherPrivacy.showNotificationDots, onCheckedChange = onToggleNotificationDots)
+                                }
+
+                                RoleStatusRow(
+                                    title = "Local Notification Dots Access (RAM-only)",
+                                    granted = notificationAccessConnected,
+                                    onAction = onOpenNotificationAccess
+                                )
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = onBackupLauncherLayout,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Backup Layout", fontSize = 11.5.sp, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = onRestoreLauncherLayout,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Restore Layout", fontSize = 11.5.sp, maxLines = 1)
+                                    }
+                                }
+
                                 HorizontalDivider(color = OneUiColors.Hairline)
                                 RoleStatusRow(
                                     title = "Default Phone App (Dialer)",

@@ -48,6 +48,8 @@ import ir.jklqw.vaultsync.core.network.AllowedServerConfig
 import ir.jklqw.vaultsync.core.launcher.HomeWorkspaceLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherShortcutEntry
+import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyConfig
+import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherWorkspaceConfig
 import ir.jklqw.vaultsync.core.network.VaultAccountProfile
 import ir.jklqw.vaultsync.ui.navigation.DriveSubTab
@@ -108,6 +110,8 @@ data class VaultUiState(
     val launcherApps: List<LauncherAppEntry> = emptyList(),
     val launcherWorkspace: LauncherWorkspaceConfig = LauncherWorkspaceConfig.defaultConfig(),
     val showAppDrawer: Boolean = false,
+    val showSpotlightSearch: Boolean = false,
+    val launcherPrivacy: LauncherPrivacyConfig = LauncherPrivacyConfig(),
     val homeResetNonce: Int = 0
 )
 
@@ -128,7 +132,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             messagesMeta = manager.loadMessagesMeta(),
             favoriteContactIds = manager.loadFavoriteContactIds(),
             speedDials = manager.loadSpeedDials(),
-            launcherWorkspace = manager.loadLauncherWorkspace()
+            launcherWorkspace = manager.loadLauncherWorkspace(),
+            launcherPrivacy = manager.loadLauncherPrivacy()
         )
     )
     val state: StateFlow<VaultUiState> = _state.asStateFlow()
@@ -160,6 +165,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 dashboardConfig = manager.loadDashboardConfig(),
                 launcherApps = _state.value.launcherApps,
                 launcherWorkspace = manager.loadLauncherWorkspace(),
+                launcherPrivacy = manager.loadLauncherPrivacy(),
                 setupReadiness = inspectSetupReadiness(),
                 statusMessage = "قفل خودکار پس از عدم فعالیت فعال شد."
             )
@@ -327,13 +333,80 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = _state.value.copy(showAppDrawer = false)
     }
 
+    fun openSpotlightSearch() {
+        _state.value = _state.value.copy(showSpotlightSearch = true, showAppDrawer = false)
+    }
+
+    fun closeSpotlightSearch() {
+        _state.value = _state.value.copy(showSpotlightSearch = false)
+    }
+
     fun onHomeButtonPressed() {
         _state.value = _state.value.copy(
             showAppDrawer = false,
+            showSpotlightSearch = false,
             showSettings = false,
             activeThreadKey = null,
             navState = _state.value.navState.returnToOverview(),
             homeResetNonce = _state.value.homeResetNonce + 1
+        )
+    }
+
+    // --- Launcher Privacy Suite & Encrypted Layout Sync (Phases 17-18) ---
+
+    private fun updateLauncherPrivacy(transform: (LauncherPrivacyConfig) -> LauncherPrivacyConfig) {
+        val next = transform(_state.value.launcherPrivacy)
+        manager.saveLauncherPrivacy(next)
+        _state.value = _state.value.copy(launcherPrivacy = next)
+    }
+
+    fun toggleHideApp(packageName: String) {
+        val wasHidden = packageName in _state.value.launcherPrivacy.hiddenPackages
+        updateLauncherPrivacy { LauncherPrivacyLogic.toggleHidden(it, packageName) }
+        _state.value = _state.value.copy(
+            statusMessage = if (wasHidden) "App restored to App Drawer." else "App hidden inside Vault (invisible when locked)."
+        )
+    }
+
+    fun toggleLockApp(packageName: String) {
+        val wasLocked = packageName in _state.value.launcherPrivacy.lockedPackages
+        updateLauncherPrivacy { LauncherPrivacyLogic.toggleLocked(it, packageName) }
+        _state.value = _state.value.copy(
+            statusMessage = if (wasLocked) "Removed Vault lock from app." else "App now requires Vault unlock to launch."
+        )
+    }
+
+    fun setShowFirewallDots(enabled: Boolean) = updateLauncherPrivacy { it.copy(showFirewallDots = enabled) }
+    fun setShowNotificationDots(enabled: Boolean) = updateLauncherPrivacy { it.copy(showNotificationDots = enabled) }
+
+    fun backupLauncherLayoutToVault() {
+        viewModelScope.launch(Dispatchers.IO) {
+            manager.persistEncryptedLauncherBackupIfUnlocked()
+            _state.value = _state.value.copy(statusMessage = "Launcher layout encrypted & queued for Drive sync.")
+        }
+    }
+
+    fun restoreLauncherLayoutFromVault() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = manager.restoreLauncherLayoutFromEncryptedVault()
+            if (ok) {
+                _state.value = _state.value.copy(
+                    dashboardConfig = manager.loadDashboardConfig(),
+                    launcherWorkspace = manager.loadLauncherWorkspace(),
+                    launcherPrivacy = manager.loadLauncherPrivacy(),
+                    speedDials = manager.loadSpeedDials(),
+                    statusMessage = "Restored launcher pages, widgets & privacy rules from encrypted Vault."
+                )
+            } else {
+                _state.value = _state.value.copy(errorMessage = "No encrypted launcher backup found in Vault yet.")
+            }
+        }
+    }
+
+    fun openDriveFolderFromSearch(folderPath: String) {
+        _state.value = _state.value.copy(
+            currentDrivePath = DriveFileManagerLogic.normalizePath(folderPath),
+            navState = _state.value.navState.selectDriveTab(DriveSubTab.FILES)
         )
     }
 
@@ -670,6 +743,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             dashboardConfig = manager.loadDashboardConfig(),
             launcherApps = _state.value.launcherApps,
             launcherWorkspace = manager.loadLauncherWorkspace(),
+            launcherPrivacy = manager.loadLauncherPrivacy(),
             setupReadiness = inspectSetupReadiness(),
             statusMessage = "کلیدها از RAM پاک شدند و خزانه قفل شد."
         )
