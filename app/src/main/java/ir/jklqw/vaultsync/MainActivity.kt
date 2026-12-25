@@ -770,6 +770,8 @@ class MainActivity : ComponentActivity() {
                                 notificationBadges = notificationBadges,
                                 iconShape = activeIconShape,
                                 promotionAlgorithm = AppPromotionAlgorithm.fromStored(state.serverConfig.appPromotionAlgorithm),
+                                treeStabilityMemory = state.treeStabilityMemory,
+                                onUpdateStabilityMemory = viewModel::persistTreeStabilityMemory,
                                 firewallRunning = firewallRunning,
                                 firewallBypassPackages = state.serverConfig.firewallBypassPackages,
                                 loadIcon = viewModel::loadAppIcon,

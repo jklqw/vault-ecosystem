@@ -51,6 +51,7 @@ import ir.jklqw.vaultsync.core.launcher.LauncherShortcutEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyConfig
 import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherWorkspaceConfig
+import ir.jklqw.vaultsync.core.launcher.StableTreeMemory
 import ir.jklqw.vaultsync.core.network.VaultAccountProfile
 import ir.jklqw.vaultsync.ui.navigation.DriveSubTab
 import ir.jklqw.vaultsync.ui.navigation.MessagesSubTab
@@ -119,7 +120,8 @@ data class VaultUiState(
     val launcherPrivacy: LauncherPrivacyConfig = LauncherPrivacyConfig(),
     val homeResetNonce: Int = 0,
     val focusTimer: FocusTimerState = FocusTimerState(),
-    val dockVersionNonce: Int = 0
+    val dockVersionNonce: Int = 0,
+    val treeStabilityMemory: StableTreeMemory = StableTreeMemory()
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -146,7 +148,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 favoriteContactIds = manager.loadFavoriteContactIds(),
                 speedDials = manager.loadSpeedDials(),
                 launcherWorkspace = manager.loadLauncherWorkspace(),
-                launcherPrivacy = manager.loadLauncherPrivacy()
+                launcherPrivacy = manager.loadLauncherPrivacy(),
+                treeStabilityMemory = manager.loadTreeStabilityMemory()
             )
         }
     )
@@ -607,6 +610,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         if (!manager.isUnlocked && manager.getLockState() == VaultLockState.LOCKED) {
             tryAutoUnlockFromPhonePasskey()
         }
+    }
+
+    fun persistTreeStabilityMemory(next: StableTreeMemory) {
+        if (next == _state.value.treeStabilityMemory) return
+        manager.saveTreeStabilityMemory(next)
+        _state.value = _state.value.copy(treeStabilityMemory = next)
     }
 
     fun setAppPromotionAlgorithm(algoName: String) {

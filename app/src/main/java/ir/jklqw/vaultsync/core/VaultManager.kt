@@ -68,6 +68,7 @@ class VaultManager(private val context: Context) {
     val phonePrefsStore = PhonePrefsStore(context)
     val launcherWorkspaceStore = LauncherWorkspaceStore(context)
     val launcherPrivacyStore = LauncherPrivacyStore(context)
+    val huffmanStabilityStore = HuffmanTreeStabilityStore(context)
     val biometricPasskeyStore = BiometricPasskeyStore(context)
     val installedAppsRepo = InstalledAppsRepository(context)
 
@@ -377,6 +378,8 @@ class VaultManager(private val context: Context) {
     }
 
     fun loadLauncherPrivacy(): LauncherPrivacyConfig = launcherPrivacyStore.load()
+    fun loadTreeStabilityMemory(): StableTreeMemory = huffmanStabilityStore.load()
+    fun saveTreeStabilityMemory(mem: StableTreeMemory) = huffmanStabilityStore.save(mem)
     fun saveLauncherPrivacy(cfg: LauncherPrivacyConfig) {
         launcherPrivacyStore.save(cfg)
         persistEncryptedLauncherBackupIfUnlocked()

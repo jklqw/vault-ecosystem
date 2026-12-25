@@ -60,8 +60,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import ir.jklqw.vaultsync.core.launcher.AdaptiveFolderMode
 import ir.jklqw.vaultsync.core.launcher.AppPromotionAlgorithm
+import ir.jklqw.vaultsync.core.launcher.HuffmanSubtreeEngine
+import ir.jklqw.vaultsync.core.launcher.HuffmanTreeNode
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherAppsLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
@@ -69,9 +70,7 @@ import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyConfig
 import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherShortcutEntry
 import ir.jklqw.vaultsync.core.launcher.PackageNotificationBadge
-import ir.jklqw.vaultsync.core.launcher.ScoredLauncherApp
-import ir.jklqw.vaultsync.core.launcher.SmartAppFolder
-import ir.jklqw.vaultsync.core.launcher.SmartAppOrganizer
+import ir.jklqw.vaultsync.core.launcher.StableTreeMemory
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -92,13 +91,13 @@ internal fun appFallbackColor(label: String): Color =
     AppFallbackPalette[abs(label.hashCode()) % AppFallbackPalette.size]
 
 /**
- * Single Unified Probabilistic Smart App Drawer (No mode-switcher clutter):
- * - Automatically groups all apps into sleek Square 9-Slot (3×3) Smart Folders
- * - Uses the user-selected probabilistic ranking algorithm (`Bayesian Decay`, `Circadian Bayes`,
- *   `Huffman Entropy`, or `Frecency + UCB1`) to:
- *     1) Elevate heavily used apps ABOVE the folders as enlarged 1-tap hero tiles
- *     2) Enlarge standout apps INSIDE each square folder for direct 1-tap launch
- *     3) Bubble the most probable folders to the top automatically
+ * Stabilized k-ary (k=9) Huffman Subtree-as-Folder App Drawer:
+ * - Root Level (Depth 0, 1 tap): High-probability apps elevated outside all folders as enlarged Hero tiles
+ * - Level-1 Square 3×3 Folders: Each Huffman subtree is a square folder; high-probability apps inside
+ *   auto-enlarge onto the folder's face for 1-tap direct launch; long-tail apps (> 9) nest into
+ *   Level-2 Subtree Folders with breadcrumb drill-down.
+ * - Spatial Stability: Uses Schmitt-trigger hysteresis (28% deadband) + sticky slot ordering (1.28x swap margin)
+ *   so icons never jump around erratically.
  */
 @Composable
 fun AppDrawerScreen(
@@ -110,6 +109,8 @@ fun AppDrawerScreen(
     notificationBadges: Map<String, PackageNotificationBadge>,
     iconShape: LauncherIconShape = LauncherIconShape.SQUIRCLE,
     promotionAlgorithm: AppPromotionAlgorithm = AppPromotionAlgorithm.BAYESIAN_DECAY,
+    treeStabilityMemory: StableTreeMemory = StableTreeMemory(),
+    onUpdateStabilityMemory: (StableTreeMemory) -> Unit = {},
     firewallRunning: Boolean,
     firewallBypassPackages: Set<String>,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
@@ -132,7 +133,7 @@ fun AppDrawerScreen(
     var query by remember { mutableStateOf("") }
     var showHiddenVaultTab by remember { mutableStateOf(false) }
     var contextTarget by remember { mutableStateOf<LauncherAppEntry?>(null) }
-    var expandedSmartFolder by remember { mutableStateOf<SmartAppFolder?>(null) }
+    var folderNavStack by remember { mutableStateOf<List<HuffmanTreeNode.SubtreeFolder>>(emptyList()) }
 
     LaunchedEffect(isVaultLocked) {
         if (isVaultLocked) showHiddenVaultTab = false
@@ -153,13 +154,20 @@ fun AppDrawerScreen(
     }
 
     val currentHour = remember { LocalTime.now().hour }
-    val drawerPlan = remember(visibleBase, promotionAlgorithm, currentHour) {
-        SmartAppOrganizer.buildUnifiedDrawerPlan(
+    val huffmanPlan = remember(visibleBase, promotionAlgorithm, currentHour) {
+        HuffmanSubtreeEngine.buildPlan(
             apps = visibleBase,
             algorithm = promotionAlgorithm,
+            previousMemory = treeStabilityMemory,
             nowMs = System.currentTimeMillis(),
             currentHourOfDay = currentHour
         )
+    }
+
+    LaunchedEffect(huffmanPlan.nextMemory) {
+        if (query.isBlank() && !showHiddenVaultTab) {
+            onUpdateStabilityMemory(huffmanPlan.nextMemory)
+        }
     }
 
     val showFlatResults = query.isNotBlank() || showHiddenVaultTab
@@ -261,7 +269,6 @@ fun AppDrawerScreen(
             }
 
             if (showFlatResults) {
-                // Clean Search or Hidden Vault Grid
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
@@ -317,107 +324,68 @@ fun AppDrawerScreen(
                 }
             } else {
                 // ====================================================================
-                // UNIFIED PROBABILISTIC SMART FOLDERS VIEW
+                // STABILIZED k-ary (k=9) HUFFMAN SUBTREE-AS-FOLDER VIEW
                 // ====================================================================
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // 1. Enlarged Hero Promoted Apps (Statistically high probability -> elevated & enlarged!)
-                    if (drawerPlan.heroPromoted.isNotEmpty()) {
-                        item(key = "hero_promo_hdr") {
+                    // Depth 0: Root Direct-Launch Heroes (1-tap outside all folders)
+                    if (huffmanPlan.rootDirectApps.isNotEmpty()) {
+                        item(key = "huff_root_hdr") {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Top Predicted", color = OneUiColors.AccentPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                                Text(promotionAlgorithm.titleEn, color = OneUiColors.TextSecondary, fontSize = 10.sp)
+                                Text("Root • 1-Tap Access", color = OneUiColors.AccentPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "E[taps] ${"%.2f".format(huffmanPlan.expectedTapCost)} • ${promotionAlgorithm.titleEn}",
+                                    color = OneUiColors.TextSecondary,
+                                    fontSize = 10.sp
+                                )
                             }
                         }
-                        item(key = "hero_promo_row") {
+                        item(key = "huff_root_row") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                drawerPlan.heroPromoted.forEach { scored ->
-                                    PromotedHeroAppCard(
-                                        scored = scored,
+                                huffmanPlan.rootDirectApps.forEach { leaf ->
+                                    PromotedRootHeroCard(
+                                        leaf = leaf,
                                         iconShape = iconShape,
                                         firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
-                                        isBypassed = scored.app.packageName in firewallBypassPackages,
-                                        isAppLocked = scored.app.packageName in privacyConfig.lockedPackages,
-                                        notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[scored.app.packageName]?.count ?: 0 else 0,
+                                        isBypassed = leaf.app.packageName in firewallBypassPackages,
+                                        isAppLocked = leaf.app.packageName in privacyConfig.lockedPackages,
+                                        notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[leaf.app.packageName]?.count ?: 0 else 0,
                                         loadIcon = loadIcon,
-                                        onClick = { onLaunchApp(scored.app) },
+                                        onClick = { onLaunchApp(leaf.app) },
                                         onLongClick = {
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            contextTarget = scored.app
+                                            contextTarget = leaf.app
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                repeat((4 - drawerPlan.heroPromoted.size).coerceAtLeast(0)) {
+                                repeat((4 - huffmanPlan.rootDirectApps.size).coerceAtLeast(0)) {
                                     Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
                     }
 
-                    // 2. Rising / Secondary Direct-Access Strip (compact 36.dp icons outside folders)
-                    if (drawerPlan.risingPromoted.isNotEmpty()) {
-                        item(key = "rising_promo_bar") {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = OneUiColors.CardSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, OneUiColors.Hairline, RoundedCornerShape(20.dp))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    drawerPlan.risingPromoted.forEach { scored ->
-                                        AppIconTile(
-                                            app = scored.app,
-                                            firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
-                                            isBypassed = scored.app.packageName in firewallBypassPackages,
-                                            isAppLocked = scored.app.packageName in privacyConfig.lockedPackages,
-                                            notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[scored.app.packageName]?.count ?: 0 else 0,
-                                            iconShape = iconShape,
-                                            iconSize = 36.dp,
-                                            loadIcon = loadIcon,
-                                            onClick = { onLaunchApp(scored.app) },
-                                            onLongClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                contextTarget = scored.app
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    repeat((5 - drawerPlan.risingPromoted.size).coerceAtLeast(0)) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 3. Unified 2-Column Adaptive Square 9-Slot (3×3) Smart Folders
-                    drawerPlan.folders.chunked(2).forEachIndexed { idx, rowFolders ->
-                        item(key = "smart_fld_row_$idx") {
+                    // Level-1 Square 3×3 Huffman Subtree Folders (with 1-tap face Heroes + Level-2 nested Subtrees)
+                    huffmanPlan.rootSubtrees.chunked(2).forEachIndexed { idx, rowFolders ->
+                        item(key = "huff_fld_row_$idx") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                rowFolders.forEach { folder ->
-                                    AdaptiveSquareFolderCard(
-                                        folder = folder,
-                                        scoresByKey = drawerPlan.scoresByKey,
+                                rowFolders.forEach { subtree ->
+                                    HuffmanSubtreeFolderCard(
+                                        folder = subtree,
                                         iconShape = iconShape,
                                         loadIcon = loadIcon,
                                         onLaunchApp = onLaunchApp,
@@ -425,7 +393,7 @@ fun AppDrawerScreen(
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             contextTarget = it
                                         },
-                                        onExpandFolder = { expandedSmartFolder = folder },
+                                        onExpandFolder = { folderNavStack = listOf(subtree) },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -434,10 +402,9 @@ fun AppDrawerScreen(
                         }
                     }
 
-                    // Subtle Algorithm Footer (zero clutter at top)
-                    item(key = "algo_footer") {
+                    item(key = "huff_footer") {
                         Text(
-                            text = "Adaptive Engine: ${promotionAlgorithm.titleEn} (${promotionAlgorithm.formulaTag}) • Change in Settings",
+                            text = "9-ary Huffman Subtree • E[taps]=${"%.2f".format(huffmanPlan.expectedTapCost)} • H=${"%.1f".format(huffmanPlan.shannonEntropyBits)}b • Hysteresis Active",
                             color = OneUiColors.TextSecondary.copy(alpha = 0.65f),
                             fontSize = 10.sp,
                             textAlign = TextAlign.Center,
@@ -451,9 +418,10 @@ fun AppDrawerScreen(
         }
     }
 
-    expandedSmartFolder?.let { folder ->
-        SmartFolderExpandDialog(
-            folder = folder,
+    // Recursive Subtree Drill-Down Dialog (supports Level-1 -> Level-2 nested Huffman subtrees!)
+    if (folderNavStack.isNotEmpty()) {
+        HuffmanSubtreeDialog(
+            navStack = folderNavStack,
             iconShape = iconShape,
             firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
             firewallBypassPackages = firewallBypassPackages,
@@ -461,9 +429,11 @@ fun AppDrawerScreen(
             notificationBadges = notificationBadges,
             showNotificationDots = privacyConfig.showNotificationDots,
             loadIcon = loadIcon,
-            onDismiss = { expandedSmartFolder = null },
+            onNavigateToDepth = { depthIdx -> folderNavStack = folderNavStack.take(depthIdx + 1) },
+            onDrillIntoSubtree = { childSub -> folderNavStack = folderNavStack + childSub },
+            onDismiss = { folderNavStack = emptyList() },
             onLaunchApp = { app ->
-                expandedSmartFolder = null
+                folderNavStack = emptyList()
                 onLaunchApp(app)
             },
             onLongPressApp = { app ->
@@ -499,19 +469,13 @@ fun AppDrawerScreen(
                 contextTarget = null
                 onPinToHome(target)
             },
-            onToggleDock = {
-                onToggleDockApp(target.packageName)
-            },
+            onToggleDock = { onToggleDockApp(target.packageName) },
             onToggleHide = {
                 contextTarget = null
                 onToggleHideApp(target.packageName)
             },
-            onToggleLock = {
-                onToggleLockApp(target.packageName)
-            },
-            onToggleFirewall = {
-                onToggleFirewallBypass(target.packageName)
-            },
+            onToggleLock = { onToggleLockApp(target.packageName) },
+            onToggleFirewall = { onToggleFirewallBypass(target.packageName) },
             onAppInfo = {
                 contextTarget = null
                 onOpenAppInfo(target)
@@ -524,14 +488,10 @@ fun AppDrawerScreen(
     }
 }
 
-/**
- * Enlarged Promoted Hero Card displayed above Smart Folders when an app's predicted probability
- * crosses the active algorithm's threshold.
- */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PromotedHeroAppCard(
-    scored: ScoredLauncherApp,
+private fun PromotedRootHeroCard(
+    leaf: HuffmanTreeNode.LeafApp,
     iconShape: LauncherIconShape,
     firewallRunning: Boolean,
     isBypassed: Boolean,
@@ -542,37 +502,31 @@ private fun PromotedHeroAppCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = remember(scored.app.label) { appFallbackColor(scored.app.label) }
+    val accent = remember(leaf.app.label) { appFallbackColor(leaf.app.label) }
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = OneUiColors.CardSurface,
         modifier = modifier
-            .border(1.dp, OneUiColors.AccentPrimary.copy(alpha = 0.42f), RoundedCornerShape(22.dp))
+            .border(1.dp, OneUiColors.AccentPrimary.copy(alpha = 0.44f), RoundedCornerShape(22.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(accent.copy(alpha = 0.14f), Color.Transparent)
-                    )
-                )
+                .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.14f), Color.Transparent)))
                 .padding(top = 6.dp, bottom = 5.dp, start = 4.dp, end = 4.dp)
         ) {
-            if (scored.badgeText.isNotEmpty()) {
+            if (leaf.badgeText.isNotEmpty()) {
                 Text(
-                    text = scored.badgeText,
+                    text = leaf.badgeText,
                     color = OneUiColors.AccentPrimary,
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(end = 4.dp)
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp)
                 )
             }
             AppIconTile(
-                app = scored.app,
+                app = leaf.app,
                 firewallRunning = firewallRunning,
                 isBypassed = isBypassed,
                 isAppLocked = isAppLocked,
@@ -589,13 +543,14 @@ private fun PromotedHeroAppCard(
 }
 
 /**
- * Adaptive Square (`aspectRatio(1f)`) 9-Slot Folder Card powered by the active probability algorithm.
+ * Square (`aspectRatio(1f)`) 3×3 Huffman Subtree Folder Card:
+ * - 0 direct heroes -> 3×3 uniform grid of up to 9 children (leaves + nested L2 subtree badges)
+ * - 1 direct hero -> Top-Left 2×2 enlarged 1-tap direct-launch tile + 5 compact slots around it
+ * - 2–3 direct heroes -> 2×2 macro square with enlarged 1-tap tiles + bottom-right 2×2 mini cluster
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AdaptiveSquareFolderCard(
-    folder: SmartAppFolder,
-    scoresByKey: Map<String, ScoredLauncherApp>,
+private fun HuffmanSubtreeFolderCard(
+    folder: HuffmanTreeNode.SubtreeFolder,
     iconShape: LauncherIconShape,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
     onLaunchApp: (LauncherAppEntry) -> Unit,
@@ -604,9 +559,8 @@ private fun AdaptiveSquareFolderCard(
     modifier: Modifier = Modifier
 ) {
     val accent = Color(folder.accentHex)
-    val layout = remember(folder.apps, scoresByKey) {
-        SmartAppOrganizer.computeAdaptiveFolderLayout(folder.apps, scoresByKey = scoresByKey)
-    }
+    val heroes = folder.directLaunchHeroes
+    val children = folder.children
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -636,9 +590,7 @@ private fun AdaptiveSquareFolderCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (layout.promotedHeroes.isNotEmpty()) {
-                            "${folder.subtitle} • ${layout.promotedHeroes.size} fast"
-                        } else folder.subtitle,
+                        text = folder.subtitle,
                         color = accent,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -656,7 +608,7 @@ private fun AdaptiveSquareFolderCard(
                 }
             }
 
-            // Strict 1:1 Square App Container (`aspectRatio(1f)`)
+            // Strict 1:1 Square Container
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -666,183 +618,108 @@ private fun AdaptiveSquareFolderCard(
                     .border(0.8.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(18.dp))
                     .padding(7.dp)
             ) {
-                when (layout.mode) {
-                    AdaptiveFolderMode.UNIFORM_3X3 -> {
+                when {
+                    heroes.isEmpty() -> {
+                        // Uniform 3×3 (9-slot) square grid
                         Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(onClick = onExpandFolder),
+                            modifier = Modifier.fillMaxSize().clickable(onClick = onExpandFolder),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             for (r in 0..2) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().weight(1f),
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
+                                Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     for (c in 0..2) {
-                                        val idx = r * 3 + c
-                                        if (idx == 8 && layout.overflowCount > 0) {
-                                            OverflowSquareTile(
-                                                count = layout.overflowCount,
-                                                accent = accent,
-                                                onClick = onExpandFolder,
-                                                modifier = Modifier.weight(1f).fillMaxHeight()
-                                            )
-                                        } else {
-                                            val app = layout.secondaryApps.getOrNull(idx)
-                                            SquareAppGlyphSlot(
-                                                app = app,
-                                                iconShape = iconShape,
-                                                loadIcon = loadIcon,
-                                                directLaunch = false,
-                                                accent = accent,
-                                                onClick = onExpandFolder,
-                                                onLongClick = { if (app != null) onLongPressApp(app) },
-                                                modifier = Modifier.weight(1f).fillMaxHeight()
-                                            )
-                                        }
+                                        val node = children.getOrNull(r * 3 + c)
+                                        SubtreeSlotTile(
+                                            node = node,
+                                            iconShape = iconShape,
+                                            loadIcon = loadIcon,
+                                            directLaunch = false,
+                                            accent = accent,
+                                            onLaunchApp = onLaunchApp,
+                                            onLongPressApp = onLongPressApp,
+                                            onExpandFolder = onExpandFolder,
+                                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                        )
                                     }
                                 }
                             }
                         }
                     }
 
-                    AdaptiveFolderMode.ONE_HERO_2X2 -> {
-                        val hero = layout.promotedHeroes.first()
-                        val minis = layout.secondaryApps
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().weight(2f),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                SquareAppGlyphSlot(
-                                    app = hero,
+                    heroes.size == 1 -> {
+                        // 1 Enlarged 2×2 Direct-Launch Hero + 5 compact slots (4 + 5 = 9)
+                        val hero = heroes.first()
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth().weight(2f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                SubtreeSlotTile(
+                                    node = hero,
                                     iconShape = iconShape,
                                     loadIcon = loadIcon,
                                     directLaunch = true,
                                     accent = accent,
-                                    onClick = { onLaunchApp(hero) },
-                                    onLongClick = { onLongPressApp(hero) },
+                                    onLaunchApp = onLaunchApp,
+                                    onLongPressApp = onLongPressApp,
+                                    onExpandFolder = onExpandFolder,
                                     modifier = Modifier.weight(2f).fillMaxHeight()
                                 )
-                                Column(
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
+                                Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     for (i in 0..1) {
-                                        val m = minis.getOrNull(i)
-                                        SquareAppGlyphSlot(
-                                            app = m,
+                                        SubtreeSlotTile(
+                                            node = children.getOrNull(i),
                                             iconShape = iconShape,
                                             loadIcon = loadIcon,
                                             directLaunch = false,
                                             accent = accent,
-                                            onClick = onExpandFolder,
-                                            onLongClick = { if (m != null) onLongPressApp(m) },
+                                            onLaunchApp = onLaunchApp,
+                                            onLongPressApp = onLongPressApp,
+                                            onExpandFolder = onExpandFolder,
                                             modifier = Modifier.fillMaxWidth().weight(1f)
                                         )
                                     }
                                 }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
+                            Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 for (i in 2..4) {
-                                    if (i == 4 && layout.overflowCount > 0) {
-                                        OverflowSquareTile(
-                                            count = layout.overflowCount,
-                                            accent = accent,
-                                            onClick = onExpandFolder,
-                                            modifier = Modifier.weight(1f).fillMaxHeight()
-                                        )
-                                    } else {
-                                        val m = minis.getOrNull(i)
-                                        SquareAppGlyphSlot(
-                                            app = m,
-                                            iconShape = iconShape,
-                                            loadIcon = loadIcon,
-                                            directLaunch = false,
-                                            accent = accent,
-                                            onClick = onExpandFolder,
-                                            onLongClick = { if (m != null) onLongPressApp(m) },
-                                            modifier = Modifier.weight(1f).fillMaxHeight()
-                                        )
-                                    }
+                                    SubtreeSlotTile(
+                                        node = children.getOrNull(i),
+                                        iconShape = iconShape,
+                                        loadIcon = loadIcon,
+                                        directLaunch = false,
+                                        accent = accent,
+                                        onLaunchApp = onLaunchApp,
+                                        onLongPressApp = onLongPressApp,
+                                        onExpandFolder = onExpandFolder,
+                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                    )
                                 }
                             }
                         }
                     }
 
-                    AdaptiveFolderMode.MULTI_HERO_SPLIT -> {
-                        val h0 = layout.promotedHeroes.getOrNull(0)
-                        val h1 = layout.promotedHeroes.getOrNull(1)
-                        val h2 = layout.promotedHeroes.getOrNull(2)
-                        val minis = layout.secondaryApps
+                    else -> {
+                        // 2–3 Enlarged Direct-Launch Heroes + Bottom-Right 2×2 Mini Cluster
+                        val h0 = heroes.getOrNull(0)
+                        val h1 = heroes.getOrNull(1)
+                        val h2 = heroes.getOrNull(2)
+                        val clusterNodes = if (h2 != null) children else children.drop(1)
 
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                SquareAppGlyphSlot(
-                                    app = h0,
-                                    iconShape = iconShape,
-                                    loadIcon = loadIcon,
-                                    directLaunch = true,
-                                    accent = accent,
-                                    onClick = { if (h0 != null) onLaunchApp(h0) else onExpandFolder() },
-                                    onLongClick = { if (h0 != null) onLongPressApp(h0) },
-                                    modifier = Modifier.weight(1f).fillMaxHeight()
-                                )
-                                SquareAppGlyphSlot(
-                                    app = h1,
-                                    iconShape = iconShape,
-                                    loadIcon = loadIcon,
-                                    directLaunch = true,
-                                    accent = accent,
-                                    onClick = { if (h1 != null) onLaunchApp(h1) else onExpandFolder() },
-                                    onLongClick = { if (h1 != null) onLongPressApp(h1) },
-                                    modifier = Modifier.weight(1f).fillMaxHeight()
-                                )
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SubtreeSlotTile(h0, iconShape, loadIcon, true, accent, onLaunchApp, onLongPressApp, onExpandFolder, Modifier.weight(1f).fillMaxHeight())
+                                SubtreeSlotTile(h1, iconShape, loadIcon, true, accent, onLaunchApp, onLongPressApp, onExpandFolder, Modifier.weight(1f).fillMaxHeight())
                             }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (h2 != null) {
-                                    SquareAppGlyphSlot(
-                                        app = h2,
-                                        iconShape = iconShape,
-                                        loadIcon = loadIcon,
-                                        directLaunch = true,
-                                        accent = accent,
-                                        onClick = { onLaunchApp(h2) },
-                                        onLongClick = { onLongPressApp(h2) },
-                                        modifier = Modifier.weight(1f).fillMaxHeight()
-                                    )
-                                } else {
-                                    val third = minis.firstOrNull()
-                                    SquareAppGlyphSlot(
-                                        app = third,
-                                        iconShape = iconShape,
-                                        loadIcon = loadIcon,
-                                        directLaunch = false,
-                                        accent = accent,
-                                        onClick = onExpandFolder,
-                                        onLongClick = { if (third != null) onLongPressApp(third) },
-                                        modifier = Modifier.weight(1f).fillMaxHeight()
-                                    )
-                                }
-
-                                val clusterList = if (h2 != null) minis else minis.drop(1)
+                            Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SubtreeSlotTile(
+                                    node = h2 ?: children.firstOrNull(),
+                                    iconShape = iconShape,
+                                    loadIcon = loadIcon,
+                                    directLaunch = h2 != null,
+                                    accent = accent,
+                                    onLaunchApp = onLaunchApp,
+                                    onLongPressApp = onLongPressApp,
+                                    onExpandFolder = onExpandFolder,
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
+                                )
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -857,31 +734,17 @@ private fun AdaptiveSquareFolderCard(
                                         for (r in 0..1) {
                                             Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                                 for (c in 0..1) {
-                                                    val idx = r * 2 + c
-                                                    if (idx == 3 && layout.overflowCount > 0) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .weight(1f)
-                                                                .fillMaxHeight()
-                                                                .clip(RoundedCornerShape(5.dp))
-                                                                .background(accent.copy(alpha = 0.24f)),
-                                                            contentAlignment = Alignment.Center
-                                                        ) {
-                                                            Text("+${layout.overflowCount}", color = accent, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                                                        }
-                                                    } else {
-                                                        val m = clusterList.getOrNull(idx)
-                                                        SquareAppGlyphSlot(
-                                                            app = m,
-                                                            iconShape = iconShape,
-                                                            loadIcon = loadIcon,
-                                                            directLaunch = false,
-                                                            accent = accent,
-                                                            onClick = onExpandFolder,
-                                                            onLongClick = { if (m != null) onLongPressApp(m) },
-                                                            modifier = Modifier.weight(1f).fillMaxHeight()
-                                                        )
-                                                    }
+                                                    SubtreeSlotTile(
+                                                        node = clusterNodes.getOrNull(r * 2 + c),
+                                                        iconShape = iconShape,
+                                                        loadIcon = loadIcon,
+                                                        directLaunch = false,
+                                                        accent = accent,
+                                                        onLaunchApp = onLaunchApp,
+                                                        onLongPressApp = onLongPressApp,
+                                                        onExpandFolder = onExpandFolder,
+                                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                                    )
                                                 }
                                             }
                                         }
@@ -898,76 +761,82 @@ private fun AdaptiveSquareFolderCard(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SquareAppGlyphSlot(
-    app: LauncherAppEntry?,
+private fun SubtreeSlotTile(
+    node: HuffmanTreeNode?,
     iconShape: LauncherIconShape,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
     directLaunch: Boolean,
     accent: Color,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLaunchApp: (LauncherAppEntry) -> Unit,
+    onLongPressApp: (LauncherAppEntry) -> Unit,
+    onExpandFolder: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (app == null) {
-        Spacer(modifier = modifier)
-        return
-    }
-    val shape = remember(iconShape, directLaunch) {
-        if (directLaunch) iconShape.toComposeShape() else RoundedCornerShape(9.dp)
-    }
-    val bmp by produceState<ImageBitmap?>(null, app.componentKey) {
-        value = withContext(Dispatchers.IO) { loadIcon(app) }
-    }
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(appFallbackColor(app.label).copy(alpha = if (directLaunch) 0.22f else 0.16f))
-            .then(
-                if (directLaunch) Modifier.border(1.dp, accent.copy(alpha = 0.55f), shape) else Modifier
-            )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        contentAlignment = Alignment.Center
-    ) {
-        if (bmp != null) {
-            Image(
-                bitmap = bmp!!,
-                contentDescription = app.label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(shape)
-            )
-        } else {
-            Text(
-                text = app.label.take(1).uppercase(),
-                color = OneUiColors.TextPrimary,
-                fontSize = if (directLaunch) 16.sp else 10.sp,
-                fontWeight = FontWeight.Bold
-            )
+    when (node) {
+        null -> Spacer(modifier = modifier)
+
+        is HuffmanTreeNode.SubtreeFolder -> {
+            // Distinct visual mini-folder badge for nested Level-2 Huffman subtrees!
+            Box(
+                modifier = modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(accent.copy(alpha = 0.18f))
+                    .border(0.9.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+                    .clickable(onClick = onExpandFolder),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "+${node.totalLeafCount}",
+                    color = accent,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+
+        is HuffmanTreeNode.LeafApp -> {
+            val app = node.app
+            val shape = remember(iconShape, directLaunch) {
+                if (directLaunch) iconShape.toComposeShape() else RoundedCornerShape(9.dp)
+            }
+            val bmp by produceState<ImageBitmap?>(null, app.componentKey) {
+                value = withContext(Dispatchers.IO) { loadIcon(app) }
+            }
+            Box(
+                modifier = modifier
+                    .clip(shape)
+                    .background(appFallbackColor(app.label).copy(alpha = if (directLaunch) 0.22f else 0.16f))
+                    .then(if (directLaunch) Modifier.border(1.dp, accent.copy(alpha = 0.55f), shape) else Modifier)
+                    .combinedClickable(
+                        onClick = { if (directLaunch) onLaunchApp(app) else onExpandFolder() },
+                        onLongClick = { onLongPressApp(app) }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp!!,
+                        contentDescription = app.label,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().clip(shape)
+                    )
+                } else {
+                    Text(
+                        text = app.label.take(1).uppercase(),
+                        color = OneUiColors.TextPrimary,
+                        fontSize = if (directLaunch) 16.sp else 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun OverflowSquareTile(
-    count: Int,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(accent.copy(alpha = 0.18f))
-            .border(0.8.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(9.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text("+$count", color = accent, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-    }
-}
-
-@Composable
-private fun SmartFolderExpandDialog(
-    folder: SmartAppFolder,
+private fun HuffmanSubtreeDialog(
+    navStack: List<HuffmanTreeNode.SubtreeFolder>,
     iconShape: LauncherIconShape,
     firewallRunning: Boolean,
     firewallBypassPackages: Set<String>,
@@ -975,13 +844,20 @@ private fun SmartFolderExpandDialog(
     notificationBadges: Map<String, PackageNotificationBadge>,
     showNotificationDots: Boolean,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
+    onNavigateToDepth: (Int) -> Unit,
+    onDrillIntoSubtree: (HuffmanTreeNode.SubtreeFolder) -> Unit,
     onDismiss: () -> Unit,
     onLaunchApp: (LauncherAppEntry) -> Unit,
     onLongPressApp: (LauncherAppEntry) -> Unit
 ) {
-    val accent = Color(folder.accentHex)
+    val activeFolder = navStack.last()
+    val accent = Color(activeFolder.accentHex)
+    val allNodes = activeFolder.directLaunchHeroes + activeFolder.children
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (navStack.size > 1) onNavigateToDepth(navStack.lastIndex - 1) else onDismiss()
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -1001,9 +877,22 @@ private fun SmartFolderExpandDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(folder.title, color = OneUiColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("${folder.apps.size} apps • High-probability apps auto-promote", color = accent, fontSize = 11.sp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        // Breadcrumb path for nested Huffman subtrees
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            navStack.forEachIndexed { idx, crumb ->
+                                val isLast = idx == navStack.lastIndex
+                                Text(
+                                    text = crumb.title,
+                                    color = if (isLast) OneUiColors.TextPrimary else accent,
+                                    fontSize = if (isLast) 18.sp else 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable(enabled = !isLast) { onNavigateToDepth(idx) }
+                                )
+                                if (!isLast) Text("›", color = OneUiColors.TextSecondary, fontSize = 14.sp)
+                            }
+                        }
+                        Text(activeFolder.subtitle, color = accent, fontSize = 11.sp)
                     }
                     Box(
                         modifier = Modifier
@@ -1022,30 +911,70 @@ private fun SmartFolderExpandDialog(
                     modifier = Modifier.height(340.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    folder.apps.chunked(4).forEachIndexed { idx, rowApps ->
-                        item(key = "sf_row_$idx") {
+                    allNodes.chunked(4).forEachIndexed { idx, rowNodes ->
+                        item(key = "sub_row_${activeFolder.id}_$idx") {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                rowApps.forEach { app ->
-                                    AppIconTile(
-                                        app = app,
-                                        firewallRunning = firewallRunning,
-                                        isBypassed = app.packageName in firewallBypassPackages,
-                                        isAppLocked = app.packageName in lockedPackages,
-                                        notificationCount = if (showNotificationDots) notificationBadges[app.packageName]?.count ?: 0 else 0,
-                                        iconShape = iconShape,
-                                        iconSize = 40.dp,
-                                        loadIcon = loadIcon,
-                                        onClick = { onLaunchApp(app) },
-                                        onLongClick = { onLongPressApp(app) },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                rowNodes.forEach { node ->
+                                    when (node) {
+                                        is HuffmanTreeNode.LeafApp -> {
+                                            AppIconTile(
+                                                app = node.app,
+                                                firewallRunning = firewallRunning,
+                                                isBypassed = node.app.packageName in firewallBypassPackages,
+                                                isAppLocked = node.app.packageName in lockedPackages,
+                                                notificationCount = if (showNotificationDots) notificationBadges[node.app.packageName]?.count ?: 0 else 0,
+                                                iconShape = iconShape,
+                                                iconSize = 40.dp,
+                                                loadIcon = loadIcon,
+                                                onClick = { onLaunchApp(node.app) },
+                                                onLongClick = { onLongPressApp(node.app) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        is HuffmanTreeNode.SubtreeFolder -> {
+                                            // Nested Level-2 Subtree Folder tile inside the dialog!
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clickable { onDrillIntoSubtree(node) }
+                                                    .padding(horizontal = 3.dp, vertical = 5.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(accent.copy(alpha = 0.2f))
+                                                        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text("+${node.totalLeafCount}", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                                Text(
+                                                    text = node.title,
+                                                    color = OneUiColors.TextPrimary,
+                                                    fontSize = 10.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
-                                repeat(4 - rowApps.size) { Spacer(Modifier.weight(1f)) }
+                                repeat(4 - rowNodes.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    if (navStack.size > 1) {
+                        TextButton(onClick = { onNavigateToDepth(navStack.lastIndex - 1) }) { Text("← Back") }
+                    } else {
+                        Spacer(Modifier.size(1.dp))
+                    }
                     TextButton(onClick = onDismiss) { Text("Close") }
                 }
             }

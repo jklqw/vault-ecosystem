@@ -36,6 +36,9 @@ import ir.jklqw.vaultsync.core.drive.LocalFileKind
 import ir.jklqw.vaultsync.core.drive.LocalStorageLogic
 import ir.jklqw.vaultsync.ui.components.D2IconGlyph
 import ir.jklqw.vaultsync.core.launcher.AppPromotionAlgorithm
+import ir.jklqw.vaultsync.core.launcher.HuffmanSubtreeEngine
+import ir.jklqw.vaultsync.core.launcher.HuffmanTreeNode
+import ir.jklqw.vaultsync.core.launcher.StableTreeMemory
 import ir.jklqw.vaultsync.core.launcher.AdaptiveFolderMode
 import ir.jklqw.vaultsync.core.launcher.SmartAppOrganizer
 import ir.jklqw.vaultsync.core.launcher.VaultDockMode
@@ -816,5 +819,52 @@ class CoreCodecsTest {
         assertEquals(D2IconGlyph.APK_PACKAGE, D2IconGlyph.forLocalKind(LocalFileKind.APK))
         assertEquals(D2IconGlyph.MARKDOWN, D2IconGlyph.forSyncBoardType(SyncBoardDocType.MARKDOWN))
         assertEquals(D2IconGlyph.FILE_GENERIC, D2IconGlyph.forSyncBoardType(SyncBoardDocType.IMPORTED_FILE))
+    }
+
+    @Test
+    fun stabilizedKaryHuffmanSubtreeNestsLongTailAndPreventsJitterViaHysteresis() {
+        val nowMs = 1_798_220_000_000L
+        val recent = nowMs - 1_800_000L
+
+        // Create 15 Google apps (forces 9-ary Huffman Level-2 subtree nesting!) + 2 frequent root apps
+        val googleApps = (1..15).map { i ->
+            LauncherAppEntry(
+                packageName = "com.google.app$i",
+                activityName = ".Main",
+                label = "GoogleApp $i",
+                launchCount = if (i == 1) 18 else 0,
+                lastLaunchedMs = if (i == 1) recent else 0L
+            )
+        }
+        val telegram = LauncherAppEntry("org.telegram.messenger", ".Tg", "Telegram", launchCount = 45, lastLaunchedMs = recent)
+        val allApps = listOf(telegram) + googleApps
+
+        val plan1 = HuffmanSubtreeEngine.buildPlan(allApps, AppPromotionAlgorithm.BAYESIAN_DECAY, StableTreeMemory(), nowMs, 14)
+        // Telegram is promoted to Depth-0 Root (1-tap outside all folders)
+        assertTrue(plan1.rootDirectApps.any { it.app.label == "Telegram" && it.tapCost == 1 })
+        // Google folder has > 9 apps, so 9-ary Huffman creates at least one nested Level-2 SubtreeFolder!
+        val googleFolder = plan1.rootSubtrees.first { it.title == "Google" }
+        assertTrue(googleFolder.children.any { it is HuffmanTreeNode.SubtreeFolder && it.depth == 2 })
+        // Expected tap cost should be well below 2.0 because high-prob apps are 1-tap
+        assertTrue(plan1.expectedTapCost < 1.65f)
+        assertTrue(plan1.shannonEntropyBits > 0f)
+
+        // Sticky Slot Stability Test: a challenger with only 1.10x probability (below 1.28x SWAP_MARGIN) must NOT steal slot 0!
+        val stickyCheck = HuffmanSubtreeEngine.stabilizeOrder(
+            items = listOf("A" to 0.30f, "B" to 0.33f),
+            previousOrder = listOf("A", "B"),
+            keyOf = { it.first },
+            probOf = { it.second }
+        )
+        assertEquals(listOf("A", "B"), stickyCheck.map { it.first })
+
+        // Decisive challenger (1.40x > 1.28x) DOES take slot 0!
+        val decisiveCheck = HuffmanSubtreeEngine.stabilizeOrder(
+            items = listOf("A" to 0.30f, "B" to 0.42f),
+            previousOrder = listOf("A", "B"),
+            keyOf = { it.first },
+            probOf = { it.second }
+        )
+        assertEquals(listOf("B", "A"), decisiveCheck.map { it.first })
     }
 }
