@@ -28,6 +28,8 @@ import ir.jklqw.vaultsync.core.launcher.LauncherBackupBundle
 import ir.jklqw.vaultsync.core.launcher.LauncherBackupCodec
 import ir.jklqw.vaultsync.core.launcher.LauncherPrivacyConfig
 import ir.jklqw.vaultsync.core.launcher.LauncherWorkspaceConfig
+import ir.jklqw.vaultsync.core.launcher.HuffmanTreeStabilityStore
+import ir.jklqw.vaultsync.core.launcher.StableTreeMemory
 import ir.jklqw.vaultsync.core.storage.LauncherPrivacyStore
 import ir.jklqw.vaultsync.core.storage.LauncherWorkspaceStore
 import ir.jklqw.vaultsync.core.storage.PhonePrefsStore
