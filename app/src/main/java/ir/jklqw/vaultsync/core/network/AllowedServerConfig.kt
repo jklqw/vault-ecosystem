@@ -25,7 +25,9 @@ data class AllowedServerConfig(
     val onboardingCompleted: Boolean = false,
     val themeMode: String = "AMOLED",
     val launcherDualModeLock: Boolean = true,
-    val drawerColumns: Int = 4
+    val drawerColumns: Int = 4,
+    val swipeDownAction: String = "SEARCH",
+    val doubleTapHomeAction: String = "LOCK_VAULT"
 )
 
 class ServerConfigStore(context: Context) {
@@ -69,7 +71,9 @@ class ServerConfigStore(context: Context) {
             onboardingCompleted = prefs.getBoolean("onboarding_completed", false),
             themeMode = prefs.getString("theme_mode", "AMOLED") ?: "AMOLED",
             launcherDualModeLock = prefs.getBoolean("launcher_dual_mode_lock", true),
-            drawerColumns = prefs.getInt("launcher_drawer_cols", 4).coerceIn(4, 5)
+            drawerColumns = prefs.getInt("launcher_drawer_cols", 4).coerceIn(4, 5),
+            swipeDownAction = prefs.getString("launcher_swipe_down", "SEARCH") ?: "SEARCH",
+            doubleTapHomeAction = prefs.getString("launcher_double_tap", "LOCK_VAULT") ?: "LOCK_VAULT"
         )
     }
 
@@ -97,6 +101,8 @@ class ServerConfigStore(context: Context) {
             .putString("theme_mode", config.themeMode)
             .putBoolean("launcher_dual_mode_lock", config.launcherDualModeLock)
             .putInt("launcher_drawer_cols", config.drawerColumns.coerceIn(4, 5))
+            .putString("launcher_swipe_down", config.swipeDownAction)
+            .putString("launcher_double_tap", config.doubleTapHomeAction)
             .apply()
     }
 }
