@@ -324,4 +324,85 @@ object HomeWorkspaceLogic {
             }
         )
     }
+
+    fun reorderItems(
+        config: LauncherWorkspaceConfig,
+        pageIndex: Int,
+        fromItemId: String,
+        toItemId: String
+    ): LauncherWorkspaceConfig {
+        if (fromItemId == toItemId || pageIndex !in config.pages.indices) return config
+        val page = config.pages[pageIndex]
+        val fromIdx = page.items.indexOfFirst { it.id == fromItemId }
+        val toIdx = page.items.indexOfFirst { it.id == toItemId }
+        if (fromIdx < 0 || toIdx < 0) return config
+        val mutable = page.items.toMutableList()
+        val moved = mutable.removeAt(fromIdx)
+        mutable.add(toIdx, moved)
+        return config.copy(
+            pages = config.pages.mapIndexed { idx, p ->
+                if (idx == pageIndex) p.copy(items = mutable) else p
+            }
+        )
+    }
+
+    /**
+     * Merges a dragged pinned app directly onto another pinned app on the same page,
+     * automatically creating a One UI App Folder containing both apps at the target slot.
+     */
+    fun mergePinsIntoNewFolder(
+        config: LauncherWorkspaceConfig,
+        pageIndex: Int,
+        draggedPinId: String,
+        targetPinId: String,
+        folderTitle: String = "Folder"
+    ): LauncherWorkspaceConfig {
+        if (draggedPinId == targetPinId || pageIndex !in config.pages.indices) return config
+        val page = config.pages[pageIndex]
+        val dragged = page.items.filterIsInstance<HomeItem.AppPin>().firstOrNull { it.id == draggedPinId } ?: return config
+        val target = page.items.filterIsInstance<HomeItem.AppPin>().firstOrNull { it.id == targetPinId } ?: return config
+        val folder = HomeItem.AppFolder(
+            id = "fld_${UUID.randomUUID().toString().take(8)}",
+            title = folderTitle.trim().ifBlank { "Folder" },
+            apps = if (dragged.componentKey == target.componentKey) listOf(target) else listOf(target, dragged)
+        )
+        val nextItems = page.items.mapNotNull { item ->
+            when (item.id) {
+                draggedPinId -> null
+                targetPinId -> folder
+                else -> item
+            }
+        }
+        return config.copy(
+            pages = config.pages.mapIndexed { idx, p ->
+                if (idx == pageIndex) p.copy(items = nextItems) else p
+            }
+        )
+    }
+
+    fun renamePage(
+        config: LauncherWorkspaceConfig,
+        pageIndex: Int,
+        newTitle: String
+    ): LauncherWorkspaceConfig {
+        val clean = newTitle.trim()
+        if (clean.isEmpty() || pageIndex !in config.pages.indices) return config
+        return config.copy(
+            pages = config.pages.mapIndexed { idx, p ->
+                if (idx == pageIndex) p.copy(title = clean) else p
+            }
+        )
+    }
+
+    fun movePage(
+        config: LauncherWorkspaceConfig,
+        fromIndex: Int,
+        toIndex: Int
+    ): LauncherWorkspaceConfig {
+        if (fromIndex == toIndex || fromIndex !in config.pages.indices || toIndex !in config.pages.indices) return config
+        val mutable = config.pages.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        return config.copy(pages = mutable)
+    }
 }
