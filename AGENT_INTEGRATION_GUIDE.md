@@ -491,3 +491,8 @@ When coordinating all repos, execute in this exact order:
 - [x] **Phase 28 — Samsung One UI 7 My Files + Real Phone Internal Storage (`/storage/emulated/0`)** (`LocalStorageRepository.kt`, `SamsungMyFilesView.kt`, `FileProvider`, `MANAGE_EXTERNAL_STORAGE`, live StatFs bar & 1-tap `Encrypt → Vault`)
 
 - [x] **Phase 29 — Smaller Crisp Icons, Square 9-Slot (3×3) Folders & Adaptive Usage-Based App Promotion** (`AdaptiveFolderMode` & `SmartAppOrganizer.computeAdaptiveFolderLayout`, `AdaptiveSquareFolderCard`, `AlphabetSquareFolderCard`, 3×3 Home folder tiles & outside-folder Quick Access bar)
+
+### Phase 30–32 Ultra V4 Polish Roadmap
+- [x] **Phase 30 — Unified Graphical System Monitor & Sensors Cockpit + Pure Black OLED Tip** (`OverviewGadgetCards.kt`: side-by-side graphical CPU/GPU sparklines + RAM/Disk/VPN in `RESOURCE_FIREWALL` and side-by-side graphical Compass dial + Gyro bubble level + Micro-Sensors in `SENSOR_SUITE`; `SettingsScreen` + `InitialSetupScreen` Pure Black AMOLED recommendation & 1-tap `WallpaperManager` pure black wallpaper via `SET_WALLPAPER`)
+- [x] **Phase 31 — Instant Async My Files (<10ms) & D2Studio Minimalist Vector Icon Library** (`ui/components/D2VectorIcons.kt`, removed O(N×M) subfolder `list()` stall in `LocalStorageRepository.listDirectoryFast`, added `ConcurrentHashMap` cache & `Dispatchers.IO` loading in `SamsungMyFilesView.kt` + `DriveFileManagerView.kt`)
+- [x] **Phase 32 — Live Scrollable Recent Calls Above Phone Keypad** (`PhoneKeypadOneUi.kt`: recent calls list right above the 3×4 dialpad with 1-tap call, long-press edit, redial on empty call tap, and seamless switch to T9 matches while dialing)

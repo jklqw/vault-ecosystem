@@ -34,6 +34,7 @@ import ir.jklqw.vaultsync.core.launcher.LauncherStyleLogic
 import ir.jklqw.vaultsync.core.launcher.UniversalSearchEngine
 import ir.jklqw.vaultsync.core.drive.LocalFileKind
 import ir.jklqw.vaultsync.core.drive.LocalStorageLogic
+import ir.jklqw.vaultsync.ui.components.D2IconGlyph
 import ir.jklqw.vaultsync.core.launcher.AppDrawerViewMode
 import ir.jklqw.vaultsync.core.launcher.AdaptiveFolderMode
 import ir.jklqw.vaultsync.core.launcher.SmartAppOrganizer
@@ -765,5 +766,29 @@ class CoreCodecsTest {
         assertEquals(listOf("App 2", "App 7", "App 10"), multiHero.promotedHeroes.map { it.label })
         assertEquals(3, multiHero.secondaryApps.size)
         assertEquals(5, multiHero.overflowCount)
+    }
+
+    @Test
+    fun unifiedGraphicalDashboardAndD2IconMappingWorkCleanly() {
+        val def = OverviewDashboardConfig.defaultConfig()
+        val types = def.gadgets.map { it.type }
+        // Default Home uses unified graphical System Monitor & unified graphical Sensors Cockpit (no cluttered duplicates)
+        assertTrue(GadgetType.RESOURCE_FIREWALL in types)
+        assertTrue(GadgetType.SENSOR_SUITE in types)
+        assertEquals(GadgetSize.WIDE, def.gadgets.first { it.type == GadgetType.RESOURCE_FIREWALL }.size)
+        assertEquals(GadgetSize.WIDE, def.gadgets.first { it.type == GadgetType.SENSOR_SUITE }.size)
+        assertTrue(GadgetType.CLOCK_CALENDAR !in types)
+        assertTrue(GadgetType.CPU_MONITOR !in types)
+        assertTrue(GadgetType.COMPASS !in types)
+
+        // D2Studio minimalist vector glyph mapping covers all file kinds cleanly
+        assertEquals(D2IconGlyph.FOLDER, D2IconGlyph.forLocalKind(LocalFileKind.FOLDER))
+        assertEquals(D2IconGlyph.IMAGE, D2IconGlyph.forLocalKind(LocalFileKind.IMAGE))
+        assertEquals(D2IconGlyph.VIDEO, D2IconGlyph.forLocalKind(LocalFileKind.VIDEO))
+        assertEquals(D2IconGlyph.AUDIO, D2IconGlyph.forLocalKind(LocalFileKind.AUDIO))
+        assertEquals(D2IconGlyph.DOCUMENT, D2IconGlyph.forLocalKind(LocalFileKind.DOCUMENT))
+        assertEquals(D2IconGlyph.ARCHIVE, D2IconGlyph.forLocalKind(LocalFileKind.ARCHIVE))
+        assertEquals(D2IconGlyph.APK_PACKAGE, D2IconGlyph.forLocalKind(LocalFileKind.APK))
+        assertEquals(D2IconGlyph.MARKDOWN, D2IconGlyph.forSyncBoardType(SyncBoardDocType.MARKDOWN))
     }
 }

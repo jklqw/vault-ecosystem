@@ -212,6 +212,7 @@ fun PhoneScreen(
             PhoneSubTab.KEYPAD -> PhoneKeypadOneUi(
                 dialInput = dialInput,
                 contacts = state.contacts,
+                recentCalls = state.callList,
                 speedDials = state.speedDials,
                 onDialInputChange = { dialInput = it },
                 onPlaceCall = onPlaceCall,

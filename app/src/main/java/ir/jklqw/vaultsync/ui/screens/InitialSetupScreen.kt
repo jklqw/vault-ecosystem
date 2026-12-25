@@ -346,6 +346,28 @@ private fun CallsAndMessagesStep(
     onRequestCallsAndContactsPerms: () -> Unit,
     onRequestSmsPerms: () -> Unit
 ) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xFF0A0C10),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "پیشنهاد ظاهری: پس‌زمینه مشکی مطلق (AMOLED)",
+                color = OneUiColors.CallOutgoingGreen,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "برای بهترین خوانایی ویجت‌ها و کاهش مصرف باتری، پیشنهاد می‌کنیم پس‌زمینه و والپیپر گوشی را مشکی مطلق بگذارید (از Settings → تنظیم والپیپر مشکی هم با یک لمس قابل انجام است).",
+                color = OneUiColors.TextSecondary,
+                fontSize = 11.5.sp,
+                lineHeight = 17.sp
+            )
+        }
+    }
     SetupActionCard(
         badge = "HOME",
         badgeColor = Color(0xFF6366F1),
