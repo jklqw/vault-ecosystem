@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.jklqw.vaultsync.core.network.TrafficAuditLog
 import ir.jklqw.vaultsync.ui.VaultUiState
+import ir.jklqw.vaultsync.ui.components.OverviewTopAccountBar
 import ir.jklqw.vaultsync.ui.navigation.PrimarySection
 import ir.jklqw.vaultsync.ui.theme.OneUiColors
 
@@ -36,7 +37,8 @@ import ir.jklqw.vaultsync.ui.theme.OneUiColors
 fun OverviewScreen(
     state: VaultUiState,
     firewallRunning: Boolean,
-    onOpenSection: (PrimarySection) -> Unit
+    onOpenSection: (PrimarySection) -> Unit,
+    onOpenAccountMenu: () -> Unit
 ) {
     val totalRecords = state.moduleCounts.values.sum()
     val blocked by TrafficAuditLog.blockedCount.collectAsState()
@@ -50,23 +52,13 @@ fun OverviewScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
-                Text(
-                    text = "VaultSync",
-                    color = OneUiColors.TextPrimary,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (state.serverConfig.useLocalMockDrive) {
-                        "Zero-Knowledge Vault • Local Offline Mode"
-                    } else {
-                        "Zero-Knowledge Vault • ${state.serverConfig.driveBaseUrl}"
-                    },
-                    color = OneUiColors.TextSecondary,
-                    fontSize = 12.5.sp
-                )
-            }
+            val activeProfile = state.accountProfiles.firstOrNull { it.isActive } ?: state.accountProfiles.firstOrNull()
+            OverviewTopAccountBar(
+                profile = activeProfile,
+                firewallRunning = firewallRunning,
+                busy = state.busy,
+                onOpenAccountMenu = onOpenAccountMenu
+            )
         }
 
         item {

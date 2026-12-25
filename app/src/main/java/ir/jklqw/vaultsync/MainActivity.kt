@@ -44,9 +44,12 @@ import ir.jklqw.vaultsync.core.VaultLockState
 import ir.jklqw.vaultsync.core.model.SyncModule
 import ir.jklqw.vaultsync.firewall.VaultFirewallVpnService
 import ir.jklqw.vaultsync.ui.VaultViewModel
+import ir.jklqw.vaultsync.ui.components.AccountAvatarButton
+import ir.jklqw.vaultsync.ui.components.AccountMenuDialog
 import ir.jklqw.vaultsync.ui.components.FloatingIslandBar
 import ir.jklqw.vaultsync.ui.navigation.PrimarySection
 import ir.jklqw.vaultsync.ui.screens.OverviewScreen
+import ir.jklqw.vaultsync.ui.screens.SettingsScreen
 import ir.jklqw.vaultsync.ui.screens.DriveScreen
 import ir.jklqw.vaultsync.ui.screens.InitialSetupScreen
 import ir.jklqw.vaultsync.ui.screens.MessengerScreen
@@ -146,8 +149,48 @@ class MainActivity : ComponentActivity() {
                             onFinish = viewModel::completeInitialSetup
                         )
                     }
+                } else if (state.showSettings) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(OneUiColors.OledBlack)
+                            .statusBarsPadding(),
+                        color = OneUiColors.OledBlack
+                    ) {
+                        SettingsScreen(
+                            state = state,
+                            firewallRunning = firewallRunning,
+                            onBack = viewModel::closeSettings,
+                            onSelectGalleryQuality = viewModel::setGalleryQuality,
+                            onToggleAppBypass = viewModel::toggleFirewallAppBypass,
+                            onExportBootstrap = { launchExport("bootstrap", "vaultsync-backup.zkcal.json") },
+                            onRequestPermissions = ::requestAllSyncPermissions,
+                            onRequestDialerRole = { requestSystemRole(RoleManager.ROLE_DIALER) },
+                            onRequestSmsRole = { requestSystemRole(RoleManager.ROLE_SMS) },
+                            onOpenInitialSetup = {
+                                viewModel.closeSettings()
+                                viewModel.openInitialSetup()
+                            },
+                            onSaveConfig = viewModel::saveServerConfig,
+                            onStartFirewall = ::startVpnFirewall,
+                            onStopFirewall = { VaultFirewallVpnService.stop(this@MainActivity) },
+                            onLock = viewModel::lockVault
+                        )
+                    }
                 } else {
                     var hideBottomIsland by remember { mutableStateOf(false) }
+                    var showAccountMenu by remember { mutableStateOf(false) }
+                    val activeProfile = state.accountProfiles.firstOrNull { it.isActive }
+                        ?: state.accountProfiles.firstOrNull()
+
+                    val avatarAction: @Composable () -> Unit = {
+                        AccountAvatarButton(
+                            profile = activeProfile,
+                            firewallRunning = firewallRunning,
+                            onClick = { showAccountMenu = true },
+                            size = 36.dp
+                        )
+                    }
 
                     BackHandler(enabled = !state.navState.isOverview) {
                         hideBottomIsland = false
@@ -180,14 +223,16 @@ class MainActivity : ComponentActivity() {
                                     onOpenSection = { target ->
                                         hideBottomIsland = false
                                         viewModel.openSection(target)
-                                    }
+                                    },
+                                    onOpenAccountMenu = { showAccountMenu = true }
                                 )
                                 PrimarySection.PHONE -> PhoneScreen(
                                     state = state,
                                     selectedSubTab = state.navState.phoneTab,
                                     onPlaceCall = viewModel::placeCall,
                                     onRequestDialerRole = { requestSystemRole(RoleManager.ROLE_DIALER) },
-                                    onExportVCard = { launchExport("vcf", "vaultsync-contacts.vcf") }
+                                    onExportVCard = { launchExport("vcf", "vaultsync-contacts.vcf") },
+                                    topBarTrailing = avatarAction
                                 )
                                 PrimarySection.MESSAGES -> MessengerScreen(
                                     state = state,
@@ -205,7 +250,8 @@ class MainActivity : ComponentActivity() {
                                     onPlaceCall = viewModel::placeCall,
                                     onRequestSmsRole = { requestSystemRole(RoleManager.ROLE_SMS) },
                                     onReportError = viewModel::reportError,
-                                    onComposingStateChange = { hideBottomIsland = it }
+                                    onComposingStateChange = { hideBottomIsland = it },
+                                    topBarTrailing = avatarAction
                                 )
                                 PrimarySection.NOTES -> NotesScreen(
                                     state = state,
@@ -214,24 +260,44 @@ class MainActivity : ComponentActivity() {
                                     onAddSyncBoardDoc = viewModel::addSyncBoardDoc,
                                     onPickExternalFile = { documentPickerLauncher.launch(arrayOf("*/*")) },
                                     onAddBookmark = viewModel::addBookmark,
-                                    onExportCalendarIcs = { launchExport("ics", "vaultsync-calendar.ics") }
+                                    onExportCalendarIcs = { launchExport("ics", "vaultsync-calendar.ics") },
+                                    topBarTrailing = avatarAction
                                 )
                                 PrimarySection.DRIVE -> DriveScreen(
                                     state = state,
                                     selectedSubTab = state.navState.driveTab,
                                     firewallRunning = firewallRunning,
-                                    onSelectGalleryQuality = viewModel::setGalleryQuality,
-                                    onToggleAppBypass = viewModel::toggleFirewallAppBypass,
+                                    onPickExternalFile = { documentPickerLauncher.launch(arrayOf("*/*")) },
+                                    onSyncNow = viewModel::syncWithDrive,
                                     onExportBootstrap = { launchExport("bootstrap", "vaultsync-backup.zkcal.json") },
-                                    onRequestPermissions = ::requestAllSyncPermissions,
-                                    onOpenInitialSetup = viewModel::openInitialSetup,
-                                    onSaveConfig = viewModel::saveServerConfig,
-                                    onStartFirewall = ::startVpnFirewall,
-                                    onStopFirewall = { VaultFirewallVpnService.stop(this@MainActivity) },
-                                    onLock = viewModel::lockVault,
-                                    onPickExternalFile = { documentPickerLauncher.launch(arrayOf("*/*")) }
+                                    onOpenSettings = viewModel::openSettings,
+                                    topBarTrailing = avatarAction
                                 )
                             }
+                        }
+
+                        if (showAccountMenu) {
+                            AccountMenuDialog(
+                                profiles = state.accountProfiles,
+                                totalEncryptedRecords = state.moduleCounts.values.sum(),
+                                firewallRunning = firewallRunning,
+                                busy = state.busy,
+                                onDismiss = { showAccountMenu = false },
+                                onOpenSettings = viewModel::openSettings,
+                                onSwitchAccount = viewModel::switchAccountProfile,
+                                onAddAccount = viewModel::addAccountProfile,
+                                onRemoveAccount = viewModel::removeAccountProfile,
+                                onSyncNow = viewModel::syncWithDrive,
+                                onToggleFirewall = {
+                                    if (firewallRunning) {
+                                        VaultFirewallVpnService.stop(this@MainActivity)
+                                    } else {
+                                        startVpnFirewall(state.serverConfig.firewallModeAllApps)
+                                    }
+                                },
+                                onExportBootstrap = { launchExport("bootstrap", "vaultsync-backup.zkcal.json") },
+                                onLockVault = viewModel::lockVault
+                            )
                         }
 
                         val banner = state.errorMessage ?: state.statusMessage

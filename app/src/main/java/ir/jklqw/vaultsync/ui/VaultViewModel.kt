@@ -33,7 +33,9 @@ import ir.jklqw.vaultsync.core.model.SyncBoardDocType
 import ir.jklqw.vaultsync.core.model.SyncBoardDocument
 import ir.jklqw.vaultsync.core.model.SyncModule
 import ir.jklqw.vaultsync.core.model.SyncReport
+import ir.jklqw.vaultsync.core.network.AccountProfileLogic
 import ir.jklqw.vaultsync.core.network.AllowedServerConfig
+import ir.jklqw.vaultsync.core.network.VaultAccountProfile
 import ir.jklqw.vaultsync.ui.navigation.DriveSubTab
 import ir.jklqw.vaultsync.ui.navigation.MessagesSubTab
 import ir.jklqw.vaultsync.ui.navigation.NotesSubTab
@@ -78,7 +80,9 @@ data class VaultUiState(
     val callList: List<CallVaultEntry> = emptyList(),
     val installedApps: List<InstalledAppRule> = emptyList(),
     val pendingSharedBookmarkUrl: String? = null,
-    val navState: VaultNavState = VaultNavState()
+    val navState: VaultNavState = VaultNavState(),
+    val accountProfiles: List<VaultAccountProfile> = emptyList(),
+    val showSettings: Boolean = false
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -92,7 +96,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(
         VaultUiState(
             lockState = manager.getLockState(),
-            serverConfig = manager.loadServerConfig()
+            serverConfig = manager.loadServerConfig(),
+            accountProfiles = manager.loadAccountProfiles()
         )
     )
     val state: StateFlow<VaultUiState> = _state.asStateFlow()
@@ -254,6 +259,73 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- 3-Level Morphing Island Navigation ---
 
+
+    // --- Account Switcher & Settings Hub ---
+
+    fun openSettings() {
+        _state.value = _state.value.copy(showSettings = true)
+    }
+
+    fun closeSettings() {
+        _state.value = _state.value.copy(showSettings = false)
+    }
+
+    fun switchAccountProfile(profileId: String) {
+        val current = manager.loadAccountProfiles()
+        val updated = AccountProfileLogic.switchActive(current, profileId)
+        manager.saveAccountProfiles(updated)
+        val active = updated.firstOrNull { it.isActive } ?: return
+        val nextCfg = manager.loadServerConfig().copy(
+            driveBaseUrl = active.driveBaseUrl,
+            aiBaseUrl = active.aiBaseUrl,
+            useLocalMockDrive = active.useLocalMockDrive,
+            useLocalMockAi = active.useLocalMockAi
+        )
+        manager.serverConfigStore.save(nextCfg)
+        _state.value = _state.value.copy(
+            serverConfig = nextCfg,
+            accountProfiles = updated,
+            statusMessage = "Switched to «${active.displayName}» (${active.endpointLabel})"
+        )
+    }
+
+    fun addAccountProfile(
+        displayName: String,
+        driveBaseUrl: String,
+        aiBaseUrl: String,
+        offlineMock: Boolean
+    ) {
+        val current = manager.loadAccountProfiles()
+        val updated = AccountProfileLogic.addProfile(
+            existing = current,
+            displayName = displayName,
+            driveBaseUrl = driveBaseUrl,
+            aiBaseUrl = aiBaseUrl,
+            useLocalMockDrive = offlineMock,
+            useLocalMockAi = offlineMock
+        )
+        manager.saveAccountProfiles(updated)
+        val active = updated.first { it.isActive }
+        val nextCfg = manager.loadServerConfig().copy(
+            driveBaseUrl = active.driveBaseUrl,
+            aiBaseUrl = active.aiBaseUrl,
+            useLocalMockDrive = active.useLocalMockDrive,
+            useLocalMockAi = active.useLocalMockAi
+        )
+        manager.serverConfigStore.save(nextCfg)
+        _state.value = _state.value.copy(
+            serverConfig = nextCfg,
+            accountProfiles = updated,
+            statusMessage = "Added & activated «${active.displayName}»"
+        )
+    }
+
+    fun removeAccountProfile(profileId: String) {
+        val updated = AccountProfileLogic.removeProfile(manager.loadAccountProfiles(), profileId)
+        manager.saveAccountProfiles(updated)
+        _state.value = _state.value.copy(accountProfiles = updated)
+    }
+
     fun openSection(section: PrimarySection) {
         if (section != PrimarySection.MESSAGES) {
             _state.value = _state.value.copy(
@@ -414,6 +486,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             moduleCounts = manager.getModuleCounts(),
             lastSync = manager.getLastSyncReport(),
             serverConfig = manager.loadServerConfig(),
+            accountProfiles = manager.loadAccountProfiles(),
             messengerThreads = manager.getUnifiedMessengerThreads(),
             galleryAssets = manager.galleryCollector.listEncryptedGallery(),
             memoirEntries = manager.notesRepo.listMemoirEntries(),
@@ -762,6 +835,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         manager.saveServerConfig(cfg)
         _state.value = _state.value.copy(
             serverConfig = cfg,
+            accountProfiles = manager.loadAccountProfiles(),
             statusMessage = "تنظیمات سرور، گالری، AI و فایروال ذخیره شد."
         )
     }

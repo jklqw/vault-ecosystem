@@ -10,7 +10,10 @@ import ir.jklqw.vaultsync.core.model.InstalledAppRule
 import ir.jklqw.vaultsync.core.model.MessengerThreadItem
 import ir.jklqw.vaultsync.core.model.SyncModule
 import ir.jklqw.vaultsync.core.model.SyncReport
+import ir.jklqw.vaultsync.core.network.AccountProfileLogic
+import ir.jklqw.vaultsync.core.network.AccountProfileStore
 import ir.jklqw.vaultsync.core.network.AllowedServerConfig
+import ir.jklqw.vaultsync.core.network.VaultAccountProfile
 import ir.jklqw.vaultsync.core.network.DriveTransport
 import ir.jklqw.vaultsync.core.network.LocalMockDriveTransport
 import ir.jklqw.vaultsync.core.network.PinnedHttpsDriveTransport
@@ -46,6 +49,7 @@ class VaultManager(private val context: Context) {
     val crypto = ZeroKnowledgeCrypto()
     val db = EncryptedVaultDb(context)
     val serverConfigStore = ServerConfigStore(context)
+    val accountProfileStore = AccountProfileStore(context)
 
     private val localMockTransport = LocalMockDriveTransport(context)
     private val pinnedHttpsTransport = PinnedHttpsDriveTransport { serverConfigStore.load() }
@@ -313,7 +317,17 @@ class VaultManager(private val context: Context) {
     }
 
     fun loadServerConfig(): AllowedServerConfig = serverConfigStore.load()
-    fun saveServerConfig(cfg: AllowedServerConfig) = serverConfigStore.save(cfg)
+    fun saveServerConfig(cfg: AllowedServerConfig) {
+        serverConfigStore.save(cfg)
+        val updatedProfiles = AccountProfileLogic.syncActiveWithServerConfig(
+            accountProfileStore.load(cfg),
+            cfg
+        )
+        accountProfileStore.save(updatedProfiles)
+    }
+
+    fun loadAccountProfiles(): List<VaultAccountProfile> = accountProfileStore.load(loadServerConfig())
+    fun saveAccountProfiles(profiles: List<VaultAccountProfile>) = accountProfileStore.save(profiles)
 
     companion object {
         private const val META_SALT = "vault_salt_b64"
