@@ -1,7 +1,21 @@
 package ir.jklqw.vaultsync
 
 import ir.jklqw.vaultsync.core.model.CalendarVaultEntry
+import ir.jklqw.vaultsync.core.model.CallFilterType
+import ir.jklqw.vaultsync.core.model.CallVaultEntry
 import ir.jklqw.vaultsync.core.model.ContactVaultEntry
+import ir.jklqw.vaultsync.core.model.DriveFileFilter
+import ir.jklqw.vaultsync.core.model.DriveFileManagerLogic
+import ir.jklqw.vaultsync.core.model.DriveSortField
+import ir.jklqw.vaultsync.core.model.MessagesFossifyLogic
+import ir.jklqw.vaultsync.core.model.MessagesMetaState
+import ir.jklqw.vaultsync.core.model.MessengerThreadItem
+import ir.jklqw.vaultsync.core.model.PhoneFossifyLogic
+import ir.jklqw.vaultsync.core.model.SmsVaultEntry
+import ir.jklqw.vaultsync.core.model.SyncBoardDocType
+import ir.jklqw.vaultsync.core.model.SyncBoardDocument
+import ir.jklqw.vaultsync.core.model.VaultDriveFolder
+import ir.jklqw.vaultsync.ui.navigation.MessagesSubTab
 import ir.jklqw.vaultsync.core.model.GadgetSize
 import ir.jklqw.vaultsync.core.model.GadgetType
 import ir.jklqw.vaultsync.core.model.OverviewDashboardConfig
@@ -209,5 +223,78 @@ class CoreCodecsTest {
         val rows = OverviewDashboardConfig.packIntoRows(cfg.gadgets)
         assertTrue(rows.isNotEmpty())
         assertTrue(rows.all { row -> row.sumOf { it.size.span } <= 2 })
+    }
+
+    @Test
+    fun driveFileManagerLogicNormalizesPathsBuildsBreadcrumbsAndSorts() {
+        assertEquals("/", DriveFileManagerLogic.normalizePath("  /// "))
+        assertEquals("/Work/Specs", DriveFileManagerLogic.normalizePath("Work//Specs/"))
+        assertEquals("/Work", DriveFileManagerLogic.parentOf("/Work/Specs"))
+
+        val crumbs = DriveFileManagerLogic.buildBreadcrumbs("/Work/Specs")
+        assertEquals(listOf("Drive", "Work", "Specs"), crumbs.map { it.label })
+
+        val folders = listOf(
+            VaultDriveFolder("f1", "Work", "/", "2026-12-25T00:00:00Z"),
+            VaultDriveFolder("f2", "Specs", "/Work", "2026-12-25T00:00:00Z")
+        )
+        assertEquals(listOf("f1"), DriveFileManagerLogic.foldersInPath(folders, "/", "").map { it.id })
+        assertEquals(listOf("f2"), DriveFileManagerLogic.foldersInPath(folders, "/Work", "").map { it.id })
+
+        val docs = listOf(
+            SyncBoardDocument("d1", "Zebra.md", SyncBoardDocType.MARKDOWN, "hi", "text/markdown", "Vault", "2026-12-24", 1, "/Work", 100),
+            SyncBoardDocument("d2", "Alpha.csv", SyncBoardDocType.SHEET, "a,b", "text/csv", "Vault", "2026-12-25", 1, "/Work", 500)
+        )
+        val byName = DriveFileManagerLogic.filesInPath(docs, "/Work", "", DriveFileFilter.ALL, DriveSortField.NAME, true)
+        assertEquals(listOf("d2", "d1"), byName.map { it.id })
+        val sheetsOnly = DriveFileManagerLogic.filesInPath(docs, "/Work", "", DriveFileFilter.SHEETS, DriveSortField.SIZE, false)
+        assertEquals(listOf("d2"), sheetsOnly.map { it.id })
+    }
+
+    @Test
+    fun messagesFossifyLogicExtractsEnglishAndPersianOtpAndSortsPinned() {
+        assertEquals("482910", MessagesFossifyLogic.extractOtpCode("Your verification code is 482910. Do not share."))
+        assertEquals("998120", MessagesFossifyLogic.extractOtpCode("رمز پویا شما: ۹۹۸۱۲۰"))
+        assertEquals("773104", MessagesFossifyLogic.extractOtpCode("G-773104 is your Google code"))
+        assertEquals(null, MessagesFossifyLogic.extractOtpCode("Meet me at 1830 near the cafe"))
+
+        val t1 = MessengerThreadItem.SmsThread(
+            address = "+989120001",
+            displayTitle = "Ali",
+            messages = listOf(SmsVaultEntry("s1", "+989120001", "Hello", false, false, 1000L, "")),
+            hasWireEncrypted = false,
+            lastTimestampMs = 1000L
+        )
+        val t2 = MessengerThreadItem.SmsThread(
+            address = "+989120002",
+            displayTitle = "Sara",
+            messages = listOf(SmsVaultEntry("s2", "+989120002", "Latest", false, false, 2000L, "")),
+            hasWireEncrypted = false,
+            lastTimestampMs = 2000L
+        )
+        var meta = MessagesMetaState().togglePin(t1.threadKey)
+        val active = MessagesFossifyLogic.filterAndSortThreads(listOf(t1, t2), meta, MessagesSubTab.ALL, "")
+        assertEquals(listOf(t1.threadKey, t2.threadKey), active.map { it.threadKey })
+
+        meta = meta.toggleArchive(t2.threadKey)
+        val archived = MessagesFossifyLogic.filterAndSortThreads(listOf(t1, t2), meta, MessagesSubTab.ARCHIVED, "")
+        assertEquals(listOf(t2.threadKey), archived.map { it.threadKey })
+    }
+
+    @Test
+    fun phoneFossifyLogicCollapsesConsecutiveCallsAndFormatsDuration() {
+        val calls = listOf(
+            CallVaultEntry("c1", "+989121112233", "Ali", "MISSED", 0L, "", 3000L, ""),
+            CallVaultEntry("c2", "09121112233", "Ali", "MISSED", 0L, "", 2000L, ""),
+            CallVaultEntry("c3", "09121112233", "Ali", "OUTGOING", 135L, "", 1000L, "")
+        )
+        val grouped = PhoneFossifyLogic.groupConsecutiveCalls(calls)
+        assertEquals(2, grouped.size)
+        assertEquals(2, grouped[0].count)
+        assertEquals(1, grouped[1].count)
+        assertEquals("2m 15s", PhoneFossifyLogic.formatCallDuration(135L))
+
+        val missedOnly = PhoneFossifyLogic.filterCalls(calls, CallFilterType.MISSED, "")
+        assertEquals(2, missedOnly.size)
     }
 }

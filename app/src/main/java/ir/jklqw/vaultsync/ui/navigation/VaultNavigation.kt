@@ -16,6 +16,7 @@ enum class PrimarySection(val label: String) {
 enum class PhoneSubTab(val label: String) {
     RECENTS("Recents"),
     CONTACTS("Contacts"),
+    FAVORITES("Favs"),
     KEYPAD("Keypad")
 }
 

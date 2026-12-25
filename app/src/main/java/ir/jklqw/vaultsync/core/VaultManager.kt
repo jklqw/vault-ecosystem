@@ -22,6 +22,7 @@ import ir.jklqw.vaultsync.core.model.OverviewDashboardConfig
 import ir.jklqw.vaultsync.core.model.MessagesMetaState
 import ir.jklqw.vaultsync.core.storage.DashboardPrefsStore
 import ir.jklqw.vaultsync.core.storage.MessagesMetaStore
+import ir.jklqw.vaultsync.core.storage.PhonePrefsStore
 import ir.jklqw.vaultsync.core.storage.EncryptedVaultDb
 import ir.jklqw.vaultsync.core.storage.VaultBootstrapCodec
 import ir.jklqw.vaultsync.core.sync.DriveSyncEngine
@@ -56,6 +57,7 @@ class VaultManager(private val context: Context) {
     val accountProfileStore = AccountProfileStore(context)
     val dashboardPrefsStore = DashboardPrefsStore(context)
     val messagesMetaStore = MessagesMetaStore(context)
+    val phonePrefsStore = PhonePrefsStore(context)
 
     private val localMockTransport = LocalMockDriveTransport(context)
     private val pinnedHttpsTransport = PinnedHttpsDriveTransport { serverConfigStore.load() }
@@ -340,6 +342,9 @@ class VaultManager(private val context: Context) {
 
     fun loadMessagesMeta(): MessagesMetaState = messagesMetaStore.load()
     fun saveMessagesMeta(meta: MessagesMetaState) = messagesMetaStore.save(meta)
+
+    fun loadFavoriteContactIds(): Set<String> = phonePrefsStore.loadFavoriteIds()
+    fun saveFavoriteContactIds(ids: Set<String>) = phonePrefsStore.saveFavoriteIds(ids)
 
     companion object {
         private const val META_SALT = "vault_salt_b64"

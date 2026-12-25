@@ -94,7 +94,8 @@ data class VaultUiState(
     val driveFolders: List<VaultDriveFolder> = emptyList(),
     val currentDrivePath: String = "/",
     val recentTransfers: List<DriveTransferRecord> = emptyList(),
-    val messagesMeta: MessagesMetaState = MessagesMetaState()
+    val messagesMeta: MessagesMetaState = MessagesMetaState(),
+    val favoriteContactIds: Set<String> = emptySet()
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -111,7 +112,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             serverConfig = manager.loadServerConfig(),
             accountProfiles = manager.loadAccountProfiles(),
             dashboardConfig = manager.loadDashboardConfig(),
-            messagesMeta = manager.loadMessagesMeta()
+            messagesMeta = manager.loadMessagesMeta(),
+            favoriteContactIds = manager.loadFavoriteContactIds()
         )
     )
     val state: StateFlow<VaultUiState> = _state.asStateFlow()
@@ -579,6 +581,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             accountProfiles = manager.loadAccountProfiles(),
             dashboardConfig = manager.loadDashboardConfig(),
             messagesMeta = manager.loadMessagesMeta(),
+            favoriteContactIds = manager.loadFavoriteContactIds(),
             messengerThreads = manager.getUnifiedMessengerThreads(),
             galleryAssets = manager.galleryCollector.listEncryptedGallery(),
             memoirEntries = manager.notesRepo.listMemoirEntries(),
@@ -1022,6 +1025,25 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             refreshAllInternal()
             _state.value = _state.value.copy(statusMessage = "بوکمارک رمزنگاری شد.")
         }
+    }
+
+
+    // --- Phone Favorites & Cross-Module SMS Jump (Phase 6) ---
+
+    fun toggleFavoriteContact(contactId: String) {
+        val cur = _state.value.favoriteContactIds
+        val next = if (contactId in cur) cur - contactId else cur + contactId
+        manager.saveFavoriteContactIds(next)
+        _state.value = _state.value.copy(favoriteContactIds = next)
+    }
+
+    fun jumpToSmsFromPhone(phoneNumber: String) {
+        val clean = phoneNumber.trim()
+        if (clean.isEmpty()) return
+        _state.value = _state.value.copy(
+            navState = _state.value.navState.selectMessagesTab(MessagesSubTab.SMS),
+            activeThreadKey = "sms:$clean"
+        )
     }
 
     fun placeCall(number: String) {

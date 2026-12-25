@@ -268,8 +268,11 @@ class MainActivity : ComponentActivity() {
                                     state = state,
                                     selectedSubTab = state.navState.phoneTab,
                                     onPlaceCall = viewModel::placeCall,
+                                    onMessageNumber = viewModel::jumpToSmsFromPhone,
+                                    onToggleFavoriteContact = viewModel::toggleFavoriteContact,
                                     onRequestDialerRole = { requestSystemRole(RoleManager.ROLE_DIALER) },
                                     onExportVCard = { launchExport("vcf", "vaultsync-contacts.vcf") },
+                                    onNotify = viewModel::showStatus,
                                     topBarTrailing = avatarAction
                                 )
                                 PrimarySection.MESSAGES -> MessengerScreen(
