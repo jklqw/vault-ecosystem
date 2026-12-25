@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import ir.jklqw.vaultsync.core.launcher.AppCategory
+import ir.jklqw.vaultsync.core.launcher.AppCategoryEngine
 import ir.jklqw.vaultsync.core.launcher.LauncherAppEntry
 import ir.jklqw.vaultsync.core.launcher.LauncherAppsLogic
 import ir.jklqw.vaultsync.core.launcher.LauncherIconShape
@@ -126,6 +130,7 @@ fun AppDrawerScreen(
 
     var query by remember { mutableStateOf("") }
     var showHiddenVaultTab by remember { mutableStateOf(false) }
+    var selectedCategory by remember { mutableStateOf(AppCategory.ALL) }
     var scrubbingLetter by remember { mutableStateOf<String?>(null) }
     var contextTarget by remember { mutableStateOf<LauncherAppEntry?>(null) }
 
@@ -138,13 +143,14 @@ fun AppDrawerScreen(
     val hiddenList = remember(apps, privacyConfig) {
         LauncherPrivacyLogic.hiddenApps(apps, privacyConfig)
     }
-    val filtered = remember(apps, query, privacyConfig.hiddenPackages, showHiddenVaultTab, isVaultLocked) {
+    val filtered = remember(apps, query, privacyConfig.hiddenPackages, showHiddenVaultTab, isVaultLocked, selectedCategory) {
         if (!isVaultLocked && showHiddenVaultTab) {
             val q = query.trim()
             if (q.isEmpty()) hiddenList
             else hiddenList.filter { it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true) }
         } else {
-            LauncherAppsLogic.filterApps(apps, query, hiddenPackages = privacyConfig.hiddenPackages)
+            val base = LauncherAppsLogic.filterApps(apps, query, hiddenPackages = privacyConfig.hiddenPackages)
+            AppCategoryEngine.filterByCategory(base, selectedCategory)
         }
     }
     val frequent = remember(apps, privacyConfig.hiddenPackages) {
@@ -269,6 +275,37 @@ fun AppDrawerScreen(
                 ) {
                     Text("↓", color = OneUiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
+            }
+
+            // Smart On-Device Category Strip (All | Social | Media | Work | Tools | Games | System)
+            if (!showHiddenVaultTab) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AppCategory.entries.forEach { cat ->
+                        val active = cat == selectedCategory
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (active) OneUiColors.AccentPrimary else OneUiColors.CardSurface)
+                                .border(1.dp, if (active) OneUiColors.AccentPrimary else OneUiColors.Hairline, RoundedCornerShape(14.dp))
+                                .clickable { selectedCategory = cat }
+                                .padding(horizontal = 11.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = cat.label,
+                                color = if (active) Color.White else OneUiColors.TextSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
             }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {

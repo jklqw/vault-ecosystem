@@ -51,6 +51,12 @@ import ir.jklqw.vaultsync.core.model.GadgetSize
 import ir.jklqw.vaultsync.core.model.GadgetType
 import ir.jklqw.vaultsync.core.model.MessengerThreadItem
 import ir.jklqw.vaultsync.core.model.SyncModule
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalContext
+import ir.jklqw.vaultsync.core.launcher.DeviceQuickControls
+import ir.jklqw.vaultsync.core.launcher.FocusTimerState
+import ir.jklqw.vaultsync.core.launcher.LiveMediaState
 import ir.jklqw.vaultsync.core.sensors.DeviceSensorsSnapshot
 import ir.jklqw.vaultsync.core.sensors.SystemTelemetryLogic
 import ir.jklqw.vaultsync.core.sensors.SystemTelemetrySnapshot
@@ -90,7 +96,18 @@ fun RenderOverviewGadgetCard(
     onSyncNow: () -> Unit,
     onLockVault: () -> Unit,
     onQuickSaveMemoir: (title: String, body: String) -> Unit,
-    onQuickAiPrompt: (prompt: String) -> Unit
+    onQuickAiPrompt: (prompt: String) -> Unit,
+    focusTimer: FocusTimerState = FocusTimerState(),
+    liveMedia: LiveMediaState = LiveMediaState(),
+    torchEnabled: Boolean = false,
+    onStartFocusPreset: (minutes: Int, label: String) -> Unit = { _, _ -> },
+    onToggleFocusTimer: () -> Unit = {},
+    onStopFocusTimer: () -> Unit = {},
+    onMediaPrev: () -> Unit = {},
+    onMediaPlayPause: () -> Unit = {},
+    onMediaNext: () -> Unit = {},
+    onToggleTorch: () -> Unit = {},
+    onToggleFirewall: () -> Unit = {}
 ) {
     val isVaultPrivateGadget = gadget.type in setOf(
         GadgetType.VAULT_STORAGE,
@@ -125,6 +142,31 @@ fun RenderOverviewGadgetCard(
         GadgetType.COMPASS -> CompassGadgetCard(gadget.size, sensors)
         GadgetType.GYROSCOPE_LEVEL -> GyroLevelGadgetCard(gadget.size, sensors)
         GadgetType.SENSOR_SUITE -> SensorSuiteCard(gadget.size, sensors)
+        GadgetType.FOCUS_TIMER -> FocusTimerGadgetCard(
+            size = gadget.size,
+            timer = focusTimer,
+            interactive = interactive,
+            onToggle = onToggleFocusTimer,
+            onStop = onStopFocusTimer,
+            onStartPreset = onStartFocusPreset
+        )
+        GadgetType.MEDIA_PLAYER -> MediaPlayerGadgetCard(
+            size = gadget.size,
+            media = liveMedia,
+            interactive = interactive,
+            onPrev = onMediaPrev,
+            onPlayPause = onMediaPlayPause,
+            onNext = onMediaNext
+        )
+        GadgetType.QUICK_CONTROLS -> QuickControlsGadgetCard(
+            torchEnabled = torchEnabled,
+            firewallRunning = firewallRunning,
+            isVaultLocked = isVaultLocked,
+            interactive = interactive,
+            onToggleTorch = onToggleTorch,
+            onToggleFirewall = onToggleFirewall,
+            onLockOrUnlock = if (isVaultLocked) onRequestUnlock else onLockVault
+        )
 
         GadgetType.CLOCK_CALENDAR -> {
             val timeStr = remember(nowTime) {
@@ -1026,5 +1068,272 @@ private fun MetricMiniBar(
                     .background(color)
             )
         }
+    }
+}
+
+@Composable
+private fun FocusTimerGadgetCard(
+    size: GadgetSize,
+    timer: FocusTimerState,
+    interactive: Boolean,
+    onToggle: () -> Unit,
+    onStop: () -> Unit,
+    onStartPreset: (minutes: Int, label: String) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(timer.modeLabel, color = OneUiColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = if (timer.completedSessions > 0) "${timer.completedSessions} done" else "Pomodoro",
+                color = OneUiColors.AccentPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Text(
+            text = timer.formattedRemaining,
+            color = OneUiColors.TextPrimary,
+            fontSize = if (size.colSpan >= 2) 30.sp else 24.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(50))
+                .background(OneUiColors.CardElevated)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(timer.progress.coerceIn(0.03f, 1f))
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(OneUiColors.AccentPrimary)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(OneUiColors.AccentPrimary.copy(alpha = 0.22f))
+                    .clickable(enabled = interactive, onClick = onToggle)
+                    .padding(vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (timer.isRunning) "Pause" else if (timer.isActive) "Resume" else "Start",
+                    color = OneUiColors.AccentPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (timer.isActive) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(OneUiColors.CallMissedRed.copy(alpha = 0.18f))
+                        .clickable(enabled = interactive, onClick = onStop)
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Reset", color = OneUiColors.CallMissedRed, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else if (size.colSpan >= 2) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(OneUiColors.CardElevated)
+                        .clickable(enabled = interactive) { onStartPreset(5, "Break") }
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("5m Break", color = OneUiColors.TextSecondary, fontSize = 10.5.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaPlayerGadgetCard(
+    size: GadgetSize,
+    media: LiveMediaState,
+    interactive: Boolean,
+    onPrev: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Media", color = OneUiColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = if (media.isPlaying) "Playing" else if (media.hasActiveSession) "Paused" else "Ready",
+                color = if (media.isPlaying) OneUiColors.CallOutgoingGreen else OneUiColors.TextSecondary,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Column {
+            Text(
+                text = media.title.ifBlank { "No active media session" },
+                color = OneUiColors.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = media.artist.ifBlank { "Controls work with any music/podcast app" },
+                color = OneUiColors.TextSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MediaMiniBtn("⏮", OneUiColors.CardElevated, OneUiColors.TextPrimary, interactive, onPrev)
+            MediaMiniBtn(
+                if (media.isPlaying) "❚❚" else "▶",
+                OneUiColors.AccentPrimary,
+                Color.White,
+                interactive,
+                onPlayPause
+            )
+            MediaMiniBtn("⏭", OneUiColors.CardElevated, OneUiColors.TextPrimary, interactive, onNext)
+        }
+    }
+}
+
+@Composable
+private fun MediaMiniBtn(
+    symbol: String,
+    bg: Color,
+    fg: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(symbol, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun QuickControlsGadgetCard(
+    torchEnabled: Boolean,
+    firewallRunning: Boolean,
+    isVaultLocked: Boolean,
+    interactive: Boolean,
+    onToggleTorch: () -> Unit,
+    onToggleFirewall: () -> Unit,
+    onLockOrUnlock: () -> Unit
+) {
+    val context = LocalContext.current
+    var ringerLabel by remember { mutableStateOf(DeviceQuickControls.getRingerModeLabel(context)) }
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text("Quick Controls", color = OneUiColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ControlToggleTile(
+                title = "Torch",
+                subtitle = if (torchEnabled) "ON" else "OFF",
+                active = torchEnabled,
+                accent = Color(0xFFF59E0B),
+                enabled = interactive,
+                onClick = onToggleTorch,
+                modifier = Modifier.weight(1f)
+            )
+            ControlToggleTile(
+                title = "Audio",
+                subtitle = ringerLabel,
+                active = ringerLabel == "Sound",
+                accent = OneUiColors.SimBlue,
+                enabled = interactive,
+                onClick = { ringerLabel = DeviceQuickControls.cycleRingerMode(context) },
+                modifier = Modifier.weight(1f)
+            )
+            ControlToggleTile(
+                title = "VPN",
+                subtitle = if (firewallRunning) "ON" else "OFF",
+                active = firewallRunning,
+                accent = OneUiColors.CallOutgoingGreen,
+                enabled = interactive,
+                onClick = onToggleFirewall,
+                modifier = Modifier.weight(1f)
+            )
+            ControlToggleTile(
+                title = "Vault",
+                subtitle = if (isVaultLocked) "Locked" else "Open",
+                active = !isVaultLocked,
+                accent = OneUiColors.AccentPrimary,
+                enabled = interactive,
+                onClick = onLockOrUnlock,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ControlToggleTile(
+    title: String,
+    subtitle: String,
+    active: Boolean,
+    accent: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (active) accent.copy(alpha = 0.22f) else OneUiColors.CardElevated)
+            .border(1.dp, if (active) accent.copy(alpha = 0.55f) else OneUiColors.Hairline, RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(title, color = OneUiColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(subtitle, color = if (active) accent else OneUiColors.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }

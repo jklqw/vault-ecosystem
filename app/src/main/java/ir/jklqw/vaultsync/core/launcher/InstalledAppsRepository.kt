@@ -100,15 +100,18 @@ class InstalledAppsRepository(context: Context) {
                 val key = "$pkg/$act#$serial"
                 val count = usagePrefs.getInt("cnt_$key", 0)
                 val lastMs = usagePrefs.getLong("ts_$key", 0L)
+                val appLabel = info.label?.toString()?.trim()?.ifBlank { pkg } ?: pkg
+                val androidCat = runCatching { info.applicationInfo.category }.getOrDefault(AppCategoryEngine.ANDROID_CAT_UNDEFINED)
                 result.add(
                     LauncherAppEntry(
                         packageName = pkg,
                         activityName = act,
-                        label = info.label?.toString()?.trim()?.ifBlank { pkg } ?: pkg,
+                        label = appLabel,
                         userSerial = serial,
                         isWorkProfile = isWork,
                         launchCount = count,
-                        lastLaunchedMs = lastMs
+                        lastLaunchedMs = lastMs,
+                        category = AppCategoryEngine.classify(pkg, appLabel, androidCat)
                     )
                 )
             }

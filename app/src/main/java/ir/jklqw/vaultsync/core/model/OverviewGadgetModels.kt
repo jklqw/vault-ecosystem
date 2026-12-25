@@ -154,6 +154,24 @@ enum class GadgetType(
         subtitle = "Quick jump to your encrypted saved links",
         defaultSize = GadgetSize.WIDE,
         category = GadgetCategory.QUICK_ACTIONS
+    ),
+    FOCUS_TIMER(
+        title = "Focus & Pomodoro",
+        subtitle = "25m Focus / 5m Break timer synced live with Now Bar",
+        defaultSize = GadgetSize.COMPACT,
+        category = GadgetCategory.QUICK_ACTIONS
+    ),
+    MEDIA_PLAYER(
+        title = "Live Media Player",
+        subtitle = "Now playing track, artist, equalizer & playback controls",
+        defaultSize = GadgetSize.WIDE,
+        category = GadgetCategory.SYSTEM
+    ),
+    QUICK_CONTROLS(
+        title = "Quick Hardware Controls",
+        subtitle = "One-tap Torch, Ringer mode, VPN Firewall & Vault Lock",
+        defaultSize = GadgetSize.WIDE,
+        category = GadgetCategory.QUICK_ACTIONS
     )
 }
 
