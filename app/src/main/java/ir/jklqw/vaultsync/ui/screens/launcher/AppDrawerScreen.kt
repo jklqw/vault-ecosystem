@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import ir.jklqw.vaultsync.core.launcher.AdaptiveFolderMode
 import ir.jklqw.vaultsync.core.launcher.AppCategory
 import ir.jklqw.vaultsync.core.launcher.AppCategoryEngine
 import ir.jklqw.vaultsync.core.launcher.AppDrawerViewMode
@@ -95,11 +98,11 @@ internal fun appFallbackColor(label: String): Color =
     AppFallbackPalette[abs(label.hashCode()) % AppFallbackPalette.size]
 
 /**
- * Next-Gen VaultSync App Drawer with 4 Switchable Modern Views:
- * 1. `Brands` (Ecosystem Folders — Google, Samsung, Meta, Microsoft, Open Source, etc., with direct 1-tap launch of top 3 apps)
- * 2. `Huffman` (Frequency-coded prefix tree: shortest codes -> top hero tier; long tail -> prefix buckets with bit-length telemetry)
- * 3. `26 A–Z` (Compact 3-column glass folder tiles for every active letter A..Z)
- * 4. `Grid` (Classic 4/5-col grid + Smart Category filter pills + right-edge A–Z scrubber)
+ * Next-Gen VaultSync App Drawer with Smaller Crisp Icons & Adaptive Square 9-Slot (3×3) Smart Folders:
+ * 1. `Brands` (Ecosystem Folders with square 3×3 9-slot containers that dynamically enlarge frequently used apps into 1-tap direct-launch tiles + Quick Access bar outside folders)
+ * 2. `Huffman` (Frequency-coded prefix tree with compact icons + square 3×3 prefix buckets)
+ * 3. `26 A–Z` (Compact 3-column square 3×3 folder tiles for every letter A..Z)
+ * 4. `Grid` (Compact 4/5-col grid + Smart Category filter pills + right-edge A–Z scrubber)
  */
 @Composable
 fun AppDrawerScreen(
@@ -159,6 +162,9 @@ fun AppDrawerScreen(
         }
     }
 
+    val topFrequentOutside = remember(apps, privacyConfig.hiddenPackages) {
+        LauncherAppsLogic.frequentApps(apps, hiddenPackages = privacyConfig.hiddenPackages, limit = 5)
+    }
     val gridFiltered = remember(visibleBase, selectedCategory, showHiddenVaultTab) {
         if (showHiddenVaultTab) visibleBase else AppCategoryEngine.filterByCategory(visibleBase, selectedCategory)
     }
@@ -206,10 +212,10 @@ fun AppDrawerScreen(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
                         .background(OneUiColors.CardSurface)
-                        .border(1.dp, OneUiColors.IslandBorder, RoundedCornerShape(24.dp))
+                        .border(1.dp, OneUiColors.IslandBorder, RoundedCornerShape(22.dp))
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -218,14 +224,14 @@ fun AppDrawerScreen(
                             Text(
                                 text = if (showHiddenVaultTab) "Search hidden apps..." else "Search ${visibleBase.size} apps...",
                                 color = OneUiColors.TextSecondary,
-                                fontSize = 14.sp
+                                fontSize = 13.5.sp
                             )
                         }
                         BasicTextField(
                             value = query,
                             onValueChange = { query = it },
                             singleLine = true,
-                            textStyle = TextStyle(color = OneUiColors.TextPrimary, fontSize = 14.5.sp),
+                            textStyle = TextStyle(color = OneUiColors.TextPrimary, fontSize = 14.sp),
                             cursorBrush = SolidColor(OneUiColors.AccentPrimary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(
@@ -252,10 +258,10 @@ fun AppDrawerScreen(
                 if (!isVaultLocked && hiddenList.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(21.dp))
                             .background(if (showHiddenVaultTab) OneUiColors.AiAccent else OneUiColors.CardSurface)
-                            .border(1.dp, if (showHiddenVaultTab) OneUiColors.AiAccent else OneUiColors.IslandBorder, RoundedCornerShape(22.dp))
+                            .border(1.dp, if (showHiddenVaultTab) OneUiColors.AiAccent else OneUiColors.IslandBorder, RoundedCornerShape(21.dp))
                             .clickable { showHiddenVaultTab = !showHiddenVaultTab }
                             .padding(horizontal = 11.dp),
                         contentAlignment = Alignment.Center
@@ -271,14 +277,14 @@ fun AppDrawerScreen(
 
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(OneUiColors.CardSurface)
                         .border(1.dp, OneUiColors.IslandBorder, CircleShape)
                         .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("↓", color = OneUiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("↓", color = OneUiColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -299,13 +305,13 @@ fun AppDrawerScreen(
                                 .background(if (active) OneUiColors.AccentPrimary else OneUiColors.CardSurface)
                                 .border(1.dp, if (active) OneUiColors.AccentPrimary else OneUiColors.Hairline, RoundedCornerShape(14.dp))
                                 .clickable { onChangeViewMode(mode) }
-                                .padding(vertical = 7.dp),
+                                .padding(vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = mode.label,
                                 color = if (active) Color.White else OneUiColors.TextSecondary,
-                                fontSize = 11.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                 maxLines = 1
                             )
@@ -337,7 +343,7 @@ fun AppDrawerScreen(
                             Text(
                                 text = cat.label,
                                 color = if (active) OneUiColors.AccentPrimary else OneUiColors.TextSecondary,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                             )
                         }
@@ -349,7 +355,7 @@ fun AppDrawerScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (activeMode) {
                     // ================================================================
-                    // MODE 1: BRAND & ECOSYSTEM SMART CLUSTERS
+                    // MODE 1: BRAND & ECOSYSTEM ADAPTIVE SQUARE 9-SLOT FOLDERS
                     // ================================================================
                     AppDrawerViewMode.ECOSYSTEMS -> {
                         LazyColumn(
@@ -357,14 +363,58 @@ fun AppDrawerScreen(
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            item {
-                                Text(
-                                    text = "Smart Brand & Ecosystem Folders • Tap app to launch, tap +N to expand",
-                                    color = OneUiColors.TextSecondary,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.padding(horizontal = 4.dp)
-                                )
+                            // Outside-folder Direct Quick Access strip for user's most-used apps
+                            if (topFrequentOutside.isNotEmpty()) {
+                                item(key = "quick_outside_hdr") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Quick Access", color = OneUiColors.CallOutgoingGreen, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Direct outside folders", color = OneUiColors.TextSecondary, fontSize = 10.sp)
+                                    }
+                                }
+                                item(key = "quick_outside_bar") {
+                                    Surface(
+                                        shape = RoundedCornerShape(22.dp),
+                                        color = OneUiColors.CardSurface,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceEvenly
+                                        ) {
+                                            topFrequentOutside.forEach { app ->
+                                                AppIconTile(
+                                                    app = app,
+                                                    firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
+                                                    isBypassed = app.packageName in firewallBypassPackages,
+                                                    isAppLocked = app.packageName in privacyConfig.lockedPackages,
+                                                    notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[app.packageName]?.count ?: 0 else 0,
+                                                    iconShape = iconShape,
+                                                    iconSize = 38.dp,
+                                                    loadIcon = loadIcon,
+                                                    onClick = { onLaunchApp(app) },
+                                                    onLongClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        contextTarget = app
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            repeat((5 - topFrequentOutside.size).coerceAtLeast(0)) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
                             }
+
                             ecosystemFolders.chunked(2).forEachIndexed { idx, rowFolders ->
                                 item(key = "eco_row_$idx") {
                                     Row(
@@ -372,7 +422,7 @@ fun AppDrawerScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         rowFolders.forEach { folder ->
-                                            EcosystemSmartFolderCard(
+                                            AdaptiveSquareFolderCard(
                                                 folder = folder,
                                                 iconShape = iconShape,
                                                 loadIcon = loadIcon,
@@ -400,7 +450,7 @@ fun AppDrawerScreen(
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             item {
                                 Surface(
@@ -411,13 +461,13 @@ fun AppDrawerScreen(
                                         .border(1.dp, OneUiColors.AccentPrimary.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("Huffman Frequency Tree", color = OneUiColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                                            Text("Shortest bit-codes = instant access • Long tail auto-bucketed", color = OneUiColors.TextSecondary, fontSize = 10.5.sp)
+                                            Text("Huffman Frequency Tree", color = OneUiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                            Text("Frequent apps = shortest codes & 1-tap root access", color = OneUiColors.TextSecondary, fontSize = 10.sp)
                                         }
                                         Box(
                                             modifier = Modifier
@@ -428,7 +478,7 @@ fun AppDrawerScreen(
                                             Text(
                                                 text = "Avg ${"%.1f".format(huffmanLayout.avgCodeLength)}b",
                                                 color = OneUiColors.AccentPrimary,
-                                                fontSize = 11.sp,
+                                                fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
@@ -438,7 +488,7 @@ fun AppDrawerScreen(
 
                             if (huffmanLayout.topTier.isNotEmpty()) {
                                 item {
-                                    Text("Priority Codes (1-Tap Root)", color = OneUiColors.CallOutgoingGreen, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+                                    Text("Priority Codes (1-Tap Root)", color = OneUiColors.CallOutgoingGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
                                 }
                                 item {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -446,13 +496,13 @@ fun AppDrawerScreen(
                                             Column(
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .clip(RoundedCornerShape(18.dp))
                                                     .background(OneUiColors.CardSurface)
-                                                    .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                                    .border(1.dp, OneUiColors.CallOutgoingGreen.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                                                    .padding(vertical = 6.dp, horizontal = 3.dp),
                                                 horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
-                                                Text(item.bitCode, color = OneUiColors.CallOutgoingGreen, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                                Text(item.bitCode, color = OneUiColors.CallOutgoingGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                                 AppIconTile(
                                                     app = item.app,
                                                     firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
@@ -460,6 +510,7 @@ fun AppDrawerScreen(
                                                     isAppLocked = item.app.packageName in privacyConfig.lockedPackages,
                                                     notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[item.app.packageName]?.count ?: 0 else 0,
                                                     iconShape = iconShape,
+                                                    iconSize = 40.dp,
                                                     loadIcon = loadIcon,
                                                     onClick = { onLaunchApp(item.app) },
                                                     onLongClick = {
@@ -475,7 +526,7 @@ fun AppDrawerScreen(
 
                             if (huffmanLayout.midTier.isNotEmpty()) {
                                 item {
-                                    Text("Mid-Frequency Branch", color = OneUiColors.SimBlue, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+                                    Text("Mid-Frequency Branch", color = OneUiColors.SimBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
                                 }
                                 huffmanLayout.midTier.chunked(4).forEachIndexed { rIdx, rowList ->
                                     item(key = "hmid_$rIdx") {
@@ -484,12 +535,12 @@ fun AppDrawerScreen(
                                                 Column(
                                                     modifier = Modifier
                                                         .weight(1f)
-                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .clip(RoundedCornerShape(14.dp))
                                                         .background(OneUiColors.CardSurface.copy(alpha = 0.7f))
-                                                        .padding(vertical = 4.dp),
+                                                        .padding(vertical = 3.dp),
                                                     horizontalAlignment = Alignment.CenterHorizontally
                                                 ) {
-                                                    Text(item.bitCode, color = OneUiColors.SimBlue, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
+                                                    Text(item.bitCode, color = OneUiColors.SimBlue, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
                                                     AppIconTile(
                                                         app = item.app,
                                                         firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
@@ -497,7 +548,7 @@ fun AppDrawerScreen(
                                                         isAppLocked = item.app.packageName in privacyConfig.lockedPackages,
                                                         notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[item.app.packageName]?.count ?: 0 else 0,
                                                         iconShape = iconShape,
-                                                        iconSize = 46.dp,
+                                                        iconSize = 36.dp,
                                                         loadIcon = loadIcon,
                                                         onClick = { onLaunchApp(item.app) },
                                                         onLongClick = {
@@ -515,13 +566,13 @@ fun AppDrawerScreen(
 
                             if (huffmanLayout.buckets.isNotEmpty()) {
                                 item {
-                                    Text("Compressed Prefix Buckets (Long Tail)", color = OneUiColors.AiAccent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+                                    Text("Compressed Prefix Buckets (Square 3×3)", color = OneUiColors.AiAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
                                 }
                                 huffmanLayout.buckets.chunked(2).forEachIndexed { bIdx, rowBuckets ->
                                     item(key = "hbucket_$bIdx") {
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             rowBuckets.forEach { bucket ->
-                                                EcosystemSmartFolderCard(
+                                                AdaptiveSquareFolderCard(
                                                     folder = bucket,
                                                     iconShape = iconShape,
                                                     loadIcon = loadIcon,
@@ -544,14 +595,49 @@ fun AppDrawerScreen(
                     }
 
                     // ================================================================
-                    // MODE 3: 26 A–Z COMPACT GLASS FOLDERS
+                    // MODE 3: 26 A–Z COMPACT SQUARE 9-SLOT FOLDERS
                     // ================================================================
                     AppDrawerViewMode.ALPHABET_26 -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
+                            if (topFrequentOutside.isNotEmpty()) {
+                                item(key = "az_quick_outside") {
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = OneUiColors.CardSurface,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp),
+                                            horizontalArrangement = Arrangement.SpaceEvenly
+                                        ) {
+                                            topFrequentOutside.forEach { app ->
+                                                AppIconTile(
+                                                    app = app,
+                                                    firewallRunning = firewallRunning && privacyConfig.showFirewallDots,
+                                                    isBypassed = app.packageName in firewallBypassPackages,
+                                                    isAppLocked = app.packageName in privacyConfig.lockedPackages,
+                                                    notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[app.packageName]?.count ?: 0 else 0,
+                                                    iconShape = iconShape,
+                                                    iconSize = 36.dp,
+                                                    loadIcon = loadIcon,
+                                                    onClick = { onLaunchApp(app) },
+                                                    onLongClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        contextTarget = app
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            repeat((5 - topFrequentOutside.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
+                                        }
+                                    }
+                                }
+                            }
+
                             azFolders.chunked(3).forEachIndexed { idx, rowFolders ->
                                 item(key = "az_row_$idx") {
                                     Row(
@@ -559,11 +645,16 @@ fun AppDrawerScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         rowFolders.forEach { folder ->
-                                            AlphabetMiniFolderCard(
+                                            AlphabetSquareFolderCard(
                                                 folder = folder,
                                                 iconShape = iconShape,
                                                 loadIcon = loadIcon,
-                                                onClick = {
+                                                onLaunchApp = onLaunchApp,
+                                                onLongPressApp = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    contextTarget = it
+                                                },
+                                                onExpandFolder = {
                                                     if (folder.apps.size == 1) onLaunchApp(folder.apps.first())
                                                     else expandedSmartFolder = folder
                                                 },
@@ -579,7 +670,7 @@ fun AppDrawerScreen(
                     }
 
                     // ================================================================
-                    // MODE 4: CLASSIC GRID + SMART CATEGORIES + A–Z SCRUBBER
+                    // MODE 4: COMPACT GRID + SMART CATEGORIES + A–Z SCRUBBER
                     // ================================================================
                     AppDrawerViewMode.GRID -> {
                         LazyColumn(
@@ -587,11 +678,11 @@ fun AppDrawerScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
                                 start = 14.dp,
-                                end = if (letters.size > 4) 32.dp else 14.dp,
+                                end = if (letters.size > 4) 30.dp else 14.dp,
                                 top = 4.dp,
                                 bottom = 28.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (gridFiltered.isEmpty()) {
                                 item(key = "empty_drawer") {
@@ -599,9 +690,9 @@ fun AppDrawerScreen(
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Text("No matching apps", color = OneUiColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                        Text("No matching apps", color = OneUiColors.TextPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
                                         Spacer(Modifier.height(4.dp))
-                                        Text("Try a different name or package query.", color = OneUiColors.TextSecondary, fontSize = 12.5.sp)
+                                        Text("Try a different name or package query.", color = OneUiColors.TextSecondary, fontSize = 12.sp)
                                     }
                                 }
                             } else {
@@ -610,7 +701,7 @@ fun AppDrawerScreen(
                                         Text(
                                             text = letter,
                                             color = if (showHiddenVaultTab) OneUiColors.AiAccent else OneUiColors.TextSecondary,
-                                            fontSize = 12.sp,
+                                            fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(start = 8.dp, top = 4.dp)
                                         )
@@ -629,6 +720,7 @@ fun AppDrawerScreen(
                                                         isAppLocked = app.packageName in privacyConfig.lockedPackages,
                                                         notificationCount = if (privacyConfig.showNotificationDots) notificationBadges[app.packageName]?.count ?: 0 else 0,
                                                         iconShape = iconShape,
+                                                        iconSize = 42.dp,
                                                         loadIcon = loadIcon,
                                                         onClick = { onLaunchApp(app) },
                                                         onLongClick = {
@@ -712,7 +804,6 @@ fun AppDrawerScreen(
         }
     }
 
-    // Expanded Smart Folder Modal (for Brands, Huffman Buckets, or 26 A–Z Folders)
     expandedSmartFolder?.let { folder ->
         SmartFolderExpandDialog(
             folder = folder,
@@ -735,7 +826,6 @@ fun AppDrawerScreen(
         )
     }
 
-    // Ultra-Modern Glassmorphic Action Sheet on Long-Press
     contextTarget?.let { target ->
         ModernAppActionSheet(
             app = target,
@@ -787,9 +877,15 @@ fun AppDrawerScreen(
     }
 }
 
+/**
+ * Adaptive Square (`aspectRatio(1f)`) 9-Slot Folder Card:
+ * - Default (unused): crisp 3×3 square grid of 9 small square icons (tap opens folder)
+ * - 1 frequently used app (`launchCount >= 2`): Top-Left 2×2 enlarged direct-launch hero + 5 compact slots around it (4+5 = 9 exact cells)
+ * - 2+ frequently used apps: Up to 3 enlarged direct-launch tiles in a 2×2 macro square + bottom-right 2×2 mini preview cluster
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EcosystemSmartFolderCard(
+private fun AdaptiveSquareFolderCard(
     folder: SmartAppFolder,
     iconShape: LauncherIconShape,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
@@ -799,7 +895,7 @@ private fun EcosystemSmartFolderCard(
     modifier: Modifier = Modifier
 ) {
     val accent = Color(folder.accentHex)
-    val shape = remember(iconShape) { iconShape.toComposeShape() }
+    val layout = remember(folder.apps) { SmartAppOrganizer.computeAdaptiveFolderLayout(folder.apps) }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -808,82 +904,289 @@ private fun EcosystemSmartFolderCard(
             .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(24.dp))
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Compact Folder Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onExpandFolder),
+                    .clickable(onClick = onExpandFolder)
+                    .padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(folder.title, color = OneUiColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(folder.subtitle, color = accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = folder.title,
+                        color = OneUiColors.TextPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (layout.promotedHeroes.isNotEmpty()) {
+                            "${folder.subtitle} • ${layout.promotedHeroes.size} fast"
+                        } else folder.subtitle,
+                        color = accent,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
                 }
                 Box(
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(20.dp)
                         .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.18f)),
+                        .background(accent.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("›", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("›", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
-            // Interactive 2×2 preview: top 3 launch directly on tap, 4th launches if <=4 or expands "+N"
-            val slots = folder.apps.take(4)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (r in 0..1) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (c in 0..1) {
-                            val idx = r * 2 + c
-                            if (idx == 3 && folder.apps.size > 4) {
+            // Strict 1:1 Square App Container (`aspectRatio(1f)`)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.035f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(18.dp))
+                    .padding(7.dp)
+            ) {
+                when (layout.mode) {
+                    // 3×3 Uniform Square Grid (9 compact square icons)
+                    AdaptiveFolderMode.UNIFORM_3X3 -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(onClick = onExpandFolder),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            for (r in 0..2) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    for (c in 0..2) {
+                                        val idx = r * 3 + c
+                                        if (idx == 8 && layout.overflowCount > 0) {
+                                            OverflowSquareTile(
+                                                count = layout.overflowCount,
+                                                accent = accent,
+                                                iconShape = iconShape,
+                                                onClick = onExpandFolder,
+                                                modifier = Modifier.weight(1f).fillMaxHeight()
+                                            )
+                                        } else {
+                                            val app = layout.secondaryApps.getOrNull(idx)
+                                            SquareAppGlyphSlot(
+                                                app = app,
+                                                iconShape = iconShape,
+                                                loadIcon = loadIcon,
+                                                directLaunch = false,
+                                                accent = accent,
+                                                onClick = onExpandFolder,
+                                                onLongClick = { if (app != null) onLongPressApp(app) },
+                                                modifier = Modifier.weight(1f).fillMaxHeight()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 1 Promoted Hero (Top-Left 2×2 Direct-Launch) + 5 Compact 1×1 Slots (Right col 2 + Bottom row 3)
+                    AdaptiveFolderMode.ONE_HERO_2X2 -> {
+                        val hero = layout.promotedHeroes.first()
+                        val minis = layout.secondaryApps
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            // Top 2 rows (weight 2f): Left 2 cols = Hero 2×2, Right 1 col = 2 stacked mini icons
+                            Row(
+                                modifier = Modifier.fillMaxWidth().weight(2f),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                SquareAppGlyphSlot(
+                                    app = hero,
+                                    iconShape = iconShape,
+                                    loadIcon = loadIcon,
+                                    directLaunch = true,
+                                    accent = accent,
+                                    onClick = { onLaunchApp(hero) },
+                                    onLongClick = { onLongPressApp(hero) },
+                                    modifier = Modifier.weight(2f).fillMaxHeight()
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    for (i in 0..1) {
+                                        val m = minis.getOrNull(i)
+                                        SquareAppGlyphSlot(
+                                            app = m,
+                                            iconShape = iconShape,
+                                            loadIcon = loadIcon,
+                                            directLaunch = false,
+                                            accent = accent,
+                                            onClick = onExpandFolder,
+                                            onLongClick = { if (m != null) onLongPressApp(m) },
+                                            modifier = Modifier.fillMaxWidth().weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                            // Bottom row (weight 1f): 3 compact slots (last becomes +N if overflow)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                for (i in 2..4) {
+                                    if (i == 4 && layout.overflowCount > 0) {
+                                        OverflowSquareTile(
+                                            count = layout.overflowCount,
+                                            accent = accent,
+                                            iconShape = iconShape,
+                                            onClick = onExpandFolder,
+                                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                        )
+                                    } else {
+                                        val m = minis.getOrNull(i)
+                                        SquareAppGlyphSlot(
+                                            app = m,
+                                            iconShape = iconShape,
+                                            loadIcon = loadIcon,
+                                            directLaunch = false,
+                                            accent = accent,
+                                            onClick = onExpandFolder,
+                                            onLongClick = { if (m != null) onLongPressApp(m) },
+                                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2+ Promoted Heroes: 2×2 Macro Square (up to 3 Enlarged Direct-Launch Tiles + Bottom-Right 2×2 Mini Cluster)
+                    AdaptiveFolderMode.MULTI_HERO_SPLIT -> {
+                        val h0 = layout.promotedHeroes.getOrNull(0)
+                        val h1 = layout.promotedHeroes.getOrNull(1)
+                        val h2 = layout.promotedHeroes.getOrNull(2)
+                        val minis = layout.secondaryApps
+
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            // Top half: 2 Large Direct-Launch Promoted Apps
+                            Row(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                SquareAppGlyphSlot(
+                                    app = h0,
+                                    iconShape = iconShape,
+                                    loadIcon = loadIcon,
+                                    directLaunch = true,
+                                    accent = accent,
+                                    onClick = { if (h0 != null) onLaunchApp(h0) else onExpandFolder() },
+                                    onLongClick = { if (h0 != null) onLongPressApp(h0) },
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
+                                )
+                                SquareAppGlyphSlot(
+                                    app = h1,
+                                    iconShape = iconShape,
+                                    loadIcon = loadIcon,
+                                    directLaunch = true,
+                                    accent = accent,
+                                    onClick = { if (h1 != null) onLaunchApp(h1) else onExpandFolder() },
+                                    onLongClick = { if (h1 != null) onLongPressApp(h1) },
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
+                                )
+                            }
+
+                            // Bottom half: 3rd Large Direct-Launch App (if 3 promoted) + 2×2 Mini Cluster to expand folder
+                            Row(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (h2 != null) {
+                                    SquareAppGlyphSlot(
+                                        app = h2,
+                                        iconShape = iconShape,
+                                        loadIcon = loadIcon,
+                                        directLaunch = true,
+                                        accent = accent,
+                                        onClick = { onLaunchApp(h2) },
+                                        onLongClick = { onLongPressApp(h2) },
+                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                    )
+                                } else {
+                                    // If exactly 2 promoted apps, show top remaining app in bottom-left or empty expand
+                                    val third = minis.firstOrNull()
+                                    SquareAppGlyphSlot(
+                                        app = third,
+                                        iconShape = iconShape,
+                                        loadIcon = loadIcon,
+                                        directLaunch = false,
+                                        accent = accent,
+                                        onClick = onExpandFolder,
+                                        onLongClick = { if (third != null) onLongPressApp(third) },
+                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                    )
+                                }
+
+                                // Bottom-Right 2×2 Mini Cluster (tap opens full folder)
+                                val clusterList = if (h2 != null) minis else minis.drop(1)
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(52.dp)
-                                        .clip(shape)
-                                        .background(accent.copy(alpha = 0.18f))
-                                        .border(1.dp, accent.copy(alpha = 0.4f), shape)
-                                        .clickable(onClick = onExpandFolder),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.White.copy(alpha = 0.05f))
+                                        .border(0.8.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                        .clickable(onClick = onExpandFolder)
+                                        .padding(4.dp)
                                 ) {
-                                    Text("+${folder.apps.size - 3}", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                }
-                            } else {
-                                val app = slots.getOrNull(idx)
-                                if (app != null) {
-                                    val bmp by produceState<ImageBitmap?>(null, app.componentKey) {
-                                        value = withContext(Dispatchers.IO) { loadIcon(app) }
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(52.dp)
-                                            .clip(shape)
-                                            .background(appFallbackColor(app.label).copy(alpha = 0.22f))
-                                            .combinedClickable(
-                                                onClick = { onLaunchApp(app) },
-                                                onLongClick = { onLongPressApp(app) }
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (bmp != null) {
-                                            Image(
-                                                bitmap = bmp!!,
-                                                contentDescription = app.label,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize().clip(shape)
-                                            )
-                                        } else {
-                                            Text(app.label.take(1).uppercase(), color = OneUiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        for (r in 0..1) {
+                                            Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                for (c in 0..1) {
+                                                    val idx = r * 2 + c
+                                                    if (idx == 3 && layout.overflowCount > 0) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .fillMaxHeight()
+                                                                .clip(RoundedCornerShape(5.dp))
+                                                                .background(accent.copy(alpha = 0.24f)),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text("+${layout.overflowCount}", color = accent, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                                        }
+                                                    } else {
+                                                        val m = clusterList.getOrNull(idx)
+                                                        SquareAppGlyphSlot(
+                                                            app = m,
+                                                            iconShape = iconShape,
+                                                            loadIcon = loadIcon,
+                                                            directLaunch = false,
+                                                            accent = accent,
+                                                            onClick = onExpandFolder,
+                                                            onLongClick = { if (m != null) onLongPressApp(m) },
+                                                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
-                                } else {
-                                    Spacer(Modifier.weight(1f).height(52.dp))
                                 }
                             }
                         }
@@ -894,60 +1197,185 @@ private fun EcosystemSmartFolderCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AlphabetMiniFolderCard(
-    folder: SmartAppFolder,
+private fun SquareAppGlyphSlot(
+    app: LauncherAppEntry?,
     iconShape: LauncherIconShape,
     loadIcon: (LauncherAppEntry) -> ImageBitmap?,
+    directLaunch: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (app == null) {
+        Spacer(modifier = modifier)
+        return
+    }
+    val shape = remember(iconShape, directLaunch) {
+        if (directLaunch) iconShape.toComposeShape() else RoundedCornerShape(9.dp)
+    }
+    val bmp by produceState<ImageBitmap?>(null, app.componentKey) {
+        value = withContext(Dispatchers.IO) { loadIcon(app) }
+    }
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(appFallbackColor(app.label).copy(alpha = if (directLaunch) 0.22f else 0.16f))
+            .then(
+                if (directLaunch) Modifier.border(1.dp, accent.copy(alpha = 0.55f), shape) else Modifier
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bmp != null) {
+            Image(
+                bitmap = bmp!!,
+                contentDescription = app.label,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(shape)
+            )
+        } else {
+            Text(
+                text = app.label.take(1).uppercase(),
+                color = OneUiColors.TextPrimary,
+                fontSize = if (directLaunch) 16.sp else 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverflowSquareTile(
+    count: Int,
+    accent: Color,
+    iconShape: LauncherIconShape,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(accent.copy(alpha = 0.18f))
+            .border(0.8.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text("+$count", color = accent, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/**
+ * Compact 3-Column Square 9-Slot (3×3) Folder Tile for the 26 A–Z mode.
+ * Also supports adaptive direct-launch promotion if an app in that letter is heavily used!
+ */
+@Composable
+private fun AlphabetSquareFolderCard(
+    folder: SmartAppFolder,
+    iconShape: LauncherIconShape,
+    loadIcon: (LauncherAppEntry) -> ImageBitmap?,
+    onLaunchApp: (LauncherAppEntry) -> Unit,
+    onLongPressApp: (LauncherAppEntry) -> Unit,
+    onExpandFolder: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val accent = Color(folder.accentHex)
-    val shape = remember(iconShape) { iconShape.toComposeShape() }
+    val layout = remember(folder.apps) { SmartAppOrganizer.computeAdaptiveFolderLayout(folder.apps) }
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         color = OneUiColors.CardSurface,
         modifier = modifier
-            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
+            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
+            .clickable(onClick = onExpandFolder)
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(folder.title, color = accent, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                Text(folder.subtitle, color = OneUiColors.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text(folder.title, color = accent, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                Text(folder.subtitle, color = OneUiColors.TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
             }
-            val preview = folder.apps.take(4)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (r in 0..1) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (c in 0..1) {
-                            val app = preview.getOrNull(r * 2 + c)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(34.dp)
-                                    .clip(shape)
-                                    .background(if (app != null) appFallbackColor(app.label).copy(alpha = 0.2f) else Color.Transparent),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (app != null) {
-                                    val bmp by produceState<ImageBitmap?>(null, app.componentKey) {
-                                        value = withContext(Dispatchers.IO) { loadIcon(app) }
-                                    }
-                                    if (bmp != null) {
-                                        Image(bitmap = bmp!!, contentDescription = app.label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                    } else {
-                                        Text(app.label.take(1).uppercase(), color = OneUiColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
+
+            // Square 1:1 3×3 (9-slot) container
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(Color.White.copy(alpha = 0.03f))
+                    .padding(4.dp)
+            ) {
+                if (layout.mode == AdaptiveFolderMode.ONE_HERO_2X2 || layout.mode == AdaptiveFolderMode.MULTI_HERO_SPLIT) {
+                    val hero = layout.promotedHeroes.first()
+                    val rest = folder.apps.filterNot { it.componentKey == hero.componentKey }
+                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth().weight(2f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            SquareAppGlyphSlot(
+                                app = hero,
+                                iconShape = iconShape,
+                                loadIcon = loadIcon,
+                                directLaunch = true,
+                                accent = accent,
+                                onClick = { onLaunchApp(hero) },
+                                onLongClick = { onLongPressApp(hero) },
+                                modifier = Modifier.weight(2f).fillMaxHeight()
+                            )
+                            Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                for (i in 0..1) {
+                                    SquareAppGlyphSlot(
+                                        app = rest.getOrNull(i),
+                                        iconShape = iconShape,
+                                        loadIcon = loadIcon,
+                                        directLaunch = false,
+                                        accent = accent,
+                                        onClick = onExpandFolder,
+                                        onLongClick = {},
+                                        modifier = Modifier.fillMaxWidth().weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            for (i in 2..4) {
+                                SquareAppGlyphSlot(
+                                    app = rest.getOrNull(i),
+                                    iconShape = iconShape,
+                                    loadIcon = loadIcon,
+                                    directLaunch = false,
+                                    accent = accent,
+                                    onClick = onExpandFolder,
+                                    onLongClick = {},
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val preview = folder.apps.take(9)
+                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        for (r in 0..2) {
+                            Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                for (c in 0..2) {
+                                    val app = preview.getOrNull(r * 3 + c)
+                                    SquareAppGlyphSlot(
+                                        app = app,
+                                        iconShape = iconShape,
+                                        loadIcon = loadIcon,
+                                        directLaunch = false,
+                                        accent = accent,
+                                        onClick = onExpandFolder,
+                                        onLongClick = {},
+                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                    )
                                 }
                             }
                         }
@@ -995,25 +1423,25 @@ private fun SmartFolderExpandDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(folder.title, color = OneUiColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text("${folder.apps.size} apps • Long-press for quick actions", color = accent, fontSize = 11.5.sp)
+                        Text(folder.title, color = OneUiColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("${folder.apps.size} apps • Most used apps auto-promote outside", color = accent, fontSize = 11.sp)
                     }
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .background(OneUiColors.CardElevated)
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("✕", color = OneUiColors.TextSecondary, fontSize = 13.sp)
+                        Text("✕", color = OneUiColors.TextSecondary, fontSize = 12.5.sp)
                     }
                 }
                 HorizontalDivider(color = OneUiColors.Hairline)
 
                 LazyColumn(
                     modifier = Modifier.height(340.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     folder.apps.chunked(4).forEachIndexed { idx, rowApps ->
                         item(key = "sf_row_$idx") {
@@ -1026,6 +1454,7 @@ private fun SmartFolderExpandDialog(
                                         isAppLocked = app.packageName in lockedPackages,
                                         notificationCount = if (showNotificationDots) notificationBadges[app.packageName]?.count ?: 0 else 0,
                                         iconShape = iconShape,
+                                        iconSize = 40.dp,
                                         loadIcon = loadIcon,
                                         onClick = { onLaunchApp(app) },
                                         onLongClick = { onLongPressApp(app) },
@@ -1057,7 +1486,7 @@ fun AppIconTile(
     isAppLocked: Boolean = false,
     notificationCount: Int = 0,
     iconShape: LauncherIconShape = LauncherIconShape.SQUIRCLE,
-    iconSize: Dp = 52.dp,
+    iconSize: Dp = 42.dp,
     modifier: Modifier = Modifier
 ) {
     val iconBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = app.componentKey) {
@@ -1069,11 +1498,11 @@ fun AppIconTile(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = 3.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Box(modifier = Modifier.size(iconSize)) {
             if (iconBitmap != null) {
@@ -1088,7 +1517,7 @@ fun AppIconTile(
                     modifier = Modifier.fillMaxSize().clip(shape).background(fallbackBg.copy(alpha = 0.28f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(initial, color = fallbackBg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(initial, color = fallbackBg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -1099,13 +1528,13 @@ fun AppIconTile(
                         .clip(CircleShape)
                         .background(Color(0xFFEF4444))
                         .border(1.dp, Color.Black, CircleShape)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                        .padding(horizontal = 4.dp, vertical = 0.5.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = if (notificationCount > 9) "9+" else notificationCount.toString(),
                         color = Color.White,
-                        fontSize = 8.5.sp,
+                        fontSize = 8.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1115,13 +1544,13 @@ fun AppIconTile(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .size(16.dp)
+                        .size(14.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF1E1B4B))
                         .border(1.dp, Color(0xFF818CF8), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("L", color = Color(0xFFC7D2FE), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                    Text("L", color = Color(0xFFC7D2FE), fontSize = 7.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -1129,13 +1558,13 @@ fun AppIconTile(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(16.dp)
+                        .size(14.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF0F172A))
                         .border(1.dp, OneUiColors.SimBlue, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("W", color = OneUiColors.SimBlue, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                    Text("W", color = OneUiColors.SimBlue, fontSize = 7.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -1143,7 +1572,7 @@ fun AppIconTile(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .size(10.dp)
+                        .size(9.dp)
                         .clip(CircleShape)
                         .background(if (isBypassed) OneUiColors.CallOutgoingGreen else OneUiColors.CallMissedRed)
                         .border(1.dp, Color.Black, CircleShape)
@@ -1154,8 +1583,8 @@ fun AppIconTile(
         Text(
             text = app.label,
             color = OneUiColors.TextPrimary,
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center

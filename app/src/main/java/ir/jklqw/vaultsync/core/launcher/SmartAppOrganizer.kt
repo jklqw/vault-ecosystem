@@ -41,6 +41,23 @@ data class HuffmanDrawerLayout(
  * - Real Huffman Prefix-Code Tree ranking apps by local usage frequency
  * - 26 A–Z Compact Folder Grid
  */
+
+enum class AdaptiveFolderMode {
+    /** 0 promoted apps yet: clean 3×3 square grid of 9 compact icons inside the folder. */
+    UNIFORM_3X3,
+    /** 1 heavily used app: 2×2 enlarged direct-launch hero + 5 compact slots around it (4+5 = 9 cells). */
+    ONE_HERO_2X2,
+    /** 2+ heavily used apps: up to 3 enlarged direct-launch hero icons + 2×2 mini cluster of remaining apps. */
+    MULTI_HERO_SPLIT
+}
+
+data class AdaptiveFolderLayout(
+    val mode: AdaptiveFolderMode,
+    val promotedHeroes: List<LauncherAppEntry>,
+    val secondaryApps: List<LauncherAppEntry>,
+    val overflowCount: Int
+)
+
 object SmartAppOrganizer {
 
     private data class BrandSpec(
@@ -228,6 +245,72 @@ object SmartAppOrganizer {
                 accentHex = palette[idx % palette.size],
                 apps = list
             )
+        }
+    }
+
+    /**
+     * Usage-driven adaptive folder layout inside a strict square (`aspectRatio(1f)`):
+     * - Unused folder (`launchCount < minLaunchesToPromote`): 3×3 grid showing up to 9 compact icons.
+     * - 1 frequently used app (`launchCount >= minLaunchesToPromote`): promotes it to a large 2×2
+     *   direct-launch tile in the top-left of the 3×3 square, surrounded by 5 compact slots.
+     * - 2+ frequently used apps: promotes up to 3 apps to large direct-launch tiles in a 2×2 macro
+     *   square, with the 4th quadrant holding a 2×2 mini-grid of remaining apps to expand the folder.
+     */
+    fun computeAdaptiveFolderLayout(
+        apps: List<LauncherAppEntry>,
+        minLaunchesToPromote: Int = 2
+    ): AdaptiveFolderLayout {
+        if (apps.isEmpty()) {
+            return AdaptiveFolderLayout(AdaptiveFolderMode.UNIFORM_3X3, emptyList(), emptyList(), 0)
+        }
+        val ranked = apps.sortedWith(
+            compareByDescending<LauncherAppEntry> { it.launchCount }
+                .thenByDescending { it.lastLaunchedMs }
+                .thenBy { it.label.lowercase() }
+        )
+        val promoted = ranked.filter { it.launchCount >= minLaunchesToPromote }
+
+        return when {
+            promoted.isEmpty() -> {
+                val visibleCap = if (ranked.size > 9) 8 else 9
+                val visible = ranked.take(visibleCap)
+                val overflow = (ranked.size - visible.size).coerceAtLeast(0)
+                AdaptiveFolderLayout(
+                    mode = AdaptiveFolderMode.UNIFORM_3X3,
+                    promotedHeroes = emptyList(),
+                    secondaryApps = visible,
+                    overflowCount = overflow
+                )
+            }
+
+            promoted.size == 1 -> {
+                val hero = promoted.first()
+                val rest = ranked.filterNot { it.componentKey == hero.componentKey }
+                val miniCap = if (rest.size > 5) 4 else 5
+                val mini = rest.take(miniCap)
+                val overflow = (rest.size - mini.size).coerceAtLeast(0)
+                AdaptiveFolderLayout(
+                    mode = AdaptiveFolderMode.ONE_HERO_2X2,
+                    promotedHeroes = listOf(hero),
+                    secondaryApps = mini,
+                    overflowCount = overflow
+                )
+            }
+
+            else -> {
+                val heroes = promoted.take(3)
+                val heroKeys = heroes.map { it.componentKey }.toSet()
+                val rest = ranked.filterNot { it.componentKey in heroKeys }
+                val miniCap = if (rest.size > 4) 3 else 4
+                val mini = rest.take(miniCap)
+                val overflow = (rest.size - mini.size).coerceAtLeast(0)
+                AdaptiveFolderLayout(
+                    mode = AdaptiveFolderMode.MULTI_HERO_SPLIT,
+                    promotedHeroes = heroes,
+                    secondaryApps = mini,
+                    overflowCount = overflow
+                )
+            }
         }
     }
 }

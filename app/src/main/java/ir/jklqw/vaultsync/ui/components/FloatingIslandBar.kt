@@ -226,7 +226,7 @@ fun FloatingIslandBar(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(36.dp)
                                         .clip(shape)
                                         .background(appFallbackColor(app.label).copy(alpha = 0.24f))
                                         .combinedClickable(
@@ -248,7 +248,7 @@ fun FloatingIslandBar(
                                             bitmap = bmp!!,
                                             contentDescription = app.label,
                                             contentScale = ContentScale.Crop,
-                                            modifier = Modifier.size(40.dp).clip(shape)
+                                            modifier = Modifier.size(36.dp).clip(shape)
                                         )
                                     } else {
                                         Text(

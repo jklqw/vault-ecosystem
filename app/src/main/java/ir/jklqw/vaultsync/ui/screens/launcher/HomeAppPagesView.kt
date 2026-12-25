@@ -258,7 +258,7 @@ fun HomeAppPageView(
                 var hoverDropFolderId by remember { mutableStateOf<String?>(null) }
 
                 val cols = 4
-                val cellHeightDp = 92.dp
+                val cellHeightDp = 82.dp
                 val rowsCount = ((page.items.size + cols - 1) / cols).coerceAtLeast(1)
 
                 BoxWithConstraints(
@@ -619,30 +619,30 @@ private fun FolderIconTile(
     ) {
         Box(
             modifier = Modifier
-                .size(52.dp)
+                .size(44.dp)
                 .clip(shape)
                 .background(OneUiColors.CardElevated)
                 .border(1.dp, OneUiColors.IslandBorder, shape)
-                .padding(5.dp)
+                .padding(4.dp)
         ) {
-            val preview = folder.apps.take(4)
+            val preview = folder.apps.take(9)
             if (preview.isEmpty()) {
-                Text("+", color = OneUiColors.TextSecondary, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
+                Text("+", color = OneUiColors.TextSecondary, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center))
             } else {
-                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    for (r in 0..1) {
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (r in 0..2) {
                         Row(
                             modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            for (c in 0..1) {
-                                val pin = preview.getOrNull(r * 2 + c)
+                            for (c in 0..2) {
+                                val pin = preview.getOrNull(r * 3 + c)
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(if (pin != null) appFallbackColor(pin.label).copy(alpha = 0.28f) else Color.Transparent),
+                                        .clip(RoundedCornerShape(3.5.dp))
+                                        .background(if (pin != null) appFallbackColor(pin.label).copy(alpha = 0.25f) else Color.Transparent),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (pin != null) {
@@ -658,7 +658,7 @@ private fun FolderIconTile(
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         } else {
-                                            Text(pin.label.take(1).uppercase(), color = OneUiColors.TextPrimary, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                            Text(pin.label.take(1).uppercase(), color = OneUiColors.TextPrimary, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }

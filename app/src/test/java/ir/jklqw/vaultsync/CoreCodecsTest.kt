@@ -35,6 +35,7 @@ import ir.jklqw.vaultsync.core.launcher.UniversalSearchEngine
 import ir.jklqw.vaultsync.core.drive.LocalFileKind
 import ir.jklqw.vaultsync.core.drive.LocalStorageLogic
 import ir.jklqw.vaultsync.core.launcher.AppDrawerViewMode
+import ir.jklqw.vaultsync.core.launcher.AdaptiveFolderMode
 import ir.jklqw.vaultsync.core.launcher.SmartAppOrganizer
 import ir.jklqw.vaultsync.core.launcher.VaultDockMode
 import ir.jklqw.vaultsync.core.launcher.AppCategory
@@ -730,5 +731,39 @@ class CoreCodecsTest {
         assertEquals(ir.jklqw.vaultsync.ui.navigation.NotesSubTab.CALENDAR, VaultNavState().notesTab)
         assertTrue(OverviewDashboardConfig.defaultConfig().gadgets.none { it.type == GadgetType.CLOCK_CALENDAR })
         assertTrue(OverviewDashboardConfig.defaultConfig().gadgets.any { it.type == GadgetType.SENSOR_SUITE })
+    }
+
+    @Test
+    fun adaptiveSquareFolderPromotesFrequentAppsFrom3x3ToHeroDirectLaunch() {
+        // Case 1: Fresh/unused folder (11 apps, 0 launches) -> UNIFORM_3X3 with 8 icons + overflow 3 (9 slots total)
+        val unused = (1..11).map { i -> LauncherAppEntry("com.app.$i", ".Main", "App $i", launchCount = 0) }
+        val uniform = SmartAppOrganizer.computeAdaptiveFolderLayout(unused)
+        assertEquals(AdaptiveFolderMode.UNIFORM_3X3, uniform.mode)
+        assertEquals(0, uniform.promotedHeroes.size)
+        assertEquals(8, uniform.secondaryApps.size)
+        assertEquals(3, uniform.overflowCount)
+
+        // Case 2: 1 heavily used app -> ONE_HERO_2X2 (1 enlarged hero + 4 mini + overflow)
+        val oneUsed = unused.mapIndexed { idx, a -> if (idx == 4) a.copy(launchCount = 5) else a }
+        val singleHero = SmartAppOrganizer.computeAdaptiveFolderLayout(oneUsed)
+        assertEquals(AdaptiveFolderMode.ONE_HERO_2X2, singleHero.mode)
+        assertEquals(listOf("App 5"), singleHero.promotedHeroes.map { it.label })
+        assertEquals(4, singleHero.secondaryApps.size)
+        assertEquals(6, singleHero.overflowCount)
+
+        // Case 3: 3 heavily used apps -> MULTI_HERO_SPLIT (3 enlarged direct-launch tiles + mini preview cluster)
+        val threeUsed = unused.mapIndexed { idx, a ->
+            when (idx) {
+                1 -> a.copy(launchCount = 12)
+                6 -> a.copy(launchCount = 7)
+                9 -> a.copy(launchCount = 3)
+                else -> a
+            }
+        }
+        val multiHero = SmartAppOrganizer.computeAdaptiveFolderLayout(threeUsed)
+        assertEquals(AdaptiveFolderMode.MULTI_HERO_SPLIT, multiHero.mode)
+        assertEquals(listOf("App 2", "App 7", "App 10"), multiHero.promotedHeroes.map { it.label })
+        assertEquals(3, multiHero.secondaryApps.size)
+        assertEquals(5, multiHero.overflowCount)
     }
 }
