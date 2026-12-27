@@ -24,6 +24,7 @@ import (
 	"github.com/jklqw/strata/internal/restore"
 	"github.com/jklqw/strata/internal/sandbox"
 	"github.com/jklqw/strata/internal/stats"
+	"github.com/jklqw/strata/internal/templates"
 	"github.com/jklqw/strata/internal/usage"
 )
 
@@ -49,6 +50,7 @@ type routeDeps struct {
 	GC         *gc.Service
 	Usage      *usage.Service
 	Stats      *stats.Collector
+	Templates  *templates.Service
 	OOMHistory *cgroup.OOMHistoryStore
 }
 
@@ -68,6 +70,7 @@ func registerDaemonRoutes(srv *api.Server, deps routeDeps) {
 			Manager:          deps.Sandboxes,
 			LifecycleHandler: deps.Lifecycle,
 		})
+		templates.RegisterRoutes(mux, deps.Templates)
 		strataexec.RegisterRoutes(mux, deps.Exec)
 		stratapty.RegisterRoutes(mux, deps.PTY)
 		stratalogs.RegisterRoutes(mux, deps.Logs)
