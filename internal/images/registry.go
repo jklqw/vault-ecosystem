@@ -183,6 +183,72 @@ func (r *Registry) Resolve(ctx context.Context, rawRef string) (Manifest, error)
 	return matches[0], nil
 }
 
+// ResolveByIDOrRef looks up an image by exact manifest ID ("img_...") or ref ("name", "name@version", "name:version").
+func (r *Registry) ResolveByIDOrRef(ctx context.Context, idOrRef string) (Manifest, error) {
+	trimmed := strings.TrimSpace(idOrRef)
+	if strings.HasPrefix(trimmed, "img_") {
+		all, err := r.List(ctx)
+		if err != nil {
+			return Manifest{}, err
+		}
+		for _, m := range all {
+			if m.ID == trimmed {
+				return m, nil
+			}
+		}
+		return Manifest{}, fmt.Errorf("%w: %s", ErrNotFound, trimmed)
+	}
+	return r.Resolve(ctx, trimmed)
+}
+
+// ListCatalog returns all registered images enriched with additive template catalog metadata.
+func (r *Registry) ListCatalog(ctx context.Context) ([]CatalogEntry, error) {
+	list, err := r.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CatalogEntry, 0, len(list))
+	for _, m := range list {
+		var totalBytes int64
+		primaryDigest := m.BaseDigest
+		for _, d := range m.Layers {
+			if r.layerStore != nil {
+				if lm, lmErr := r.layerStore.VerifyFast(ctx, d); lmErr == nil {
+					totalBytes += lm.SizeBytes
+				}
+			}
+		}
+		if m.IsTemplate() && len(m.Layers) > 0 {
+			primaryDigest = m.Layers[len(m.Layers)-1]
+		}
+		baseOS := m.Name
+		if m.Labels != nil {
+			if v := strings.TrimSpace(m.Labels["strata.base_os"]); v != "" {
+				baseOS = v
+			} else if v := strings.TrimSpace(m.Labels["strata.os"]); v != "" {
+				baseOS = v
+			}
+		}
+		tag := m.Version
+		if m.Labels != nil {
+			if v := strings.TrimSpace(m.Labels["strata.template_tag"]); v != "" {
+				tag = v
+			}
+		}
+		out = append(out, CatalogEntry{
+			Manifest:  m,
+			Tag:       tag,
+			Digest:    "sha256:" + primaryDigest,
+			SizeBytes: totalBytes,
+			BaseOS:    baseOS,
+			CreatedAt: m.CreatedAt.UTC().Format(time.RFC3339),
+			Immutable: true,
+			IsBuiltin: !m.IsTemplate(),
+		})
+	}
+	return out, nil
+}
+
 // List returns all registered images sorted by name ascending, semantic version descending.
 func (r *Registry) List(ctx context.Context) ([]Manifest, error) {
 	nameDirs, err := os.ReadDir(r.imagesDir)
@@ -443,8 +509,10 @@ func (r *Registry) ensureNotUsedBySandbox(ctx context.Context, m Manifest) error
 	var count int
 	if err := r.db.DB().QueryRowContext(
 		ctx,
-		`SELECT COUNT(*) FROM sandboxes WHERE deleted_at IS NULL AND image = ?`,
+		`SELECT COUNT(*) FROM sandboxes WHERE deleted_at IS NULL AND (image = ? OR image = ? OR image = ?)`,
 		m.Reference(),
+		m.Name+":"+m.Version,
+		m.ID,
 	).Scan(&count); err != nil {
 		return fmt.Errorf("check sandbox references for %s: %w", m.Reference(), err)
 	}

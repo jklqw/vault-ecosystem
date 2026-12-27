@@ -36,7 +36,7 @@ type BuildJobResponse struct {
 
 // ImageListResponse wraps image manifests returned by GET /v1/images.
 type ImageListResponse struct {
-	Images []images.Manifest `json:"images"`
+	Images []images.CatalogEntry `json:"images"`
 }
 
 // LayerListResponse wraps layer metadata returned by GET /v1/layers.
@@ -122,13 +122,13 @@ func (h *handler) listImages(w http.ResponseWriter, r *http.Request) {
 		api.WriteError(w, r, http.StatusServiceUnavailable, "registry_unavailable", "image registry is not configured", nil)
 		return
 	}
-	list, err := h.registry.List(r.Context())
+	list, err := h.registry.ListCatalog(r.Context())
 	if err != nil {
 		api.WriteError(w, r, http.StatusInternalServerError, "image_list_failed", "failed to list images", err.Error())
 		return
 	}
 	if list == nil {
-		list = []images.Manifest{}
+		list = []images.CatalogEntry{}
 	}
 	api.WriteJSON(w, http.StatusOK, ImageListResponse{Images: list})
 }
@@ -153,7 +153,23 @@ func (h *handler) deleteImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := strings.TrimSpace(r.PathValue("ref"))
-	deleted, err := h.registry.Delete(r.Context(), ref)
+	manifest, err := h.registry.ResolveByIDOrRef(r.Context(), ref)
+	if err != nil {
+		writeImageRegistryError(w, r, ref, err)
+		return
+	}
+	if manifest.IsBuiltinBase() {
+		api.WriteError(
+			w,
+			r,
+			http.StatusForbidden,
+			"builtin_image_protected",
+			fmt.Sprintf("%s: %s", images.ErrBuiltinProtected.Error(), manifest.Reference()),
+			map[string]string{"ref": ref},
+		)
+		return
+	}
+	deleted, err := h.registry.Delete(r.Context(), manifest.Reference())
 	if err != nil {
 		writeImageRegistryError(w, r, ref, err)
 		return
@@ -358,6 +374,8 @@ func writeImageRegistryError(w http.ResponseWriter, r *http.Request, ref string,
 		api.WriteError(w, r, http.StatusBadRequest, "invalid_image_ref", err.Error(), map[string]string{"ref": ref})
 	case errors.Is(err, images.ErrNotFound):
 		api.WriteError(w, r, http.StatusNotFound, "image_not_found", err.Error(), map[string]string{"ref": ref})
+	case errors.Is(err, images.ErrBuiltinProtected):
+		api.WriteError(w, r, http.StatusForbidden, "builtin_image_protected", err.Error(), map[string]string{"ref": ref})
 	case errors.Is(err, images.ErrInUse):
 		api.WriteError(w, r, http.StatusConflict, "image_in_use", err.Error(), map[string]string{"ref": ref})
 	case errors.Is(err, layers.ErrNotFound):

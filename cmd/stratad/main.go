@@ -57,6 +57,7 @@ import (
 	"github.com/jklqw/strata/internal/sched"
 	"github.com/jklqw/strata/internal/stats"
 	"github.com/jklqw/strata/internal/store"
+	"github.com/jklqw/strata/internal/templates"
 	"github.com/jklqw/strata/internal/usage"
 	"github.com/jklqw/strata/internal/userns"
 )
@@ -692,6 +693,15 @@ func run(args []string) error {
 	idleDet.Start(ctx)
 	defer idleDet.Close()
 
+	tplSvc := templates.NewService(templates.Options{
+		Sandboxes:  sbxMgr,
+		LayerStore: layerStore,
+		Registry:   imageReg,
+		Stop: func(ctx context.Context, id string) error {
+			_, err := rtCtrl.Stop(ctx, id)
+			return err
+		},
+	})
 	registerDaemonRoutes(srv, routeDeps{
 		Config:     cfg,
 		Bus:        bus,
@@ -714,6 +724,7 @@ func run(args []string) error {
 		GC:         gcSvc,
 		Usage:      usageSvc,
 		Stats:      statsCol,
+		Templates:  tplSvc,
 		OOMHistory: oomHist,
 	})
 	if err := srv.Start(); err != nil {

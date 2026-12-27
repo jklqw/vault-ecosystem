@@ -28,6 +28,8 @@ var (
 	ErrInvalidLayers = errors.New("invalid image layer stack")
 	// ErrInUse is returned when deleting an image still referenced by an active sandbox.
 	ErrInUse = errors.New("image is still in use by active sandboxes")
+	// ErrBuiltinProtected is returned when deleting a built-in base OS image over the public API.
+	ErrBuiltinProtected = errors.New("built-in base image cannot be deleted")
 )
 
 var (
@@ -45,6 +47,34 @@ type Manifest struct {
 	Layers     []string          `json:"layers"`
 	Labels     map[string]string `json:"labels,omitempty"`
 	CreatedAt  time.Time         `json:"created_at"`
+}
+
+// CatalogEntry enriches Manifest with additive template catalog fields returned by GET /v1/images.
+type CatalogEntry struct {
+	Manifest
+	Tag       string `json:"tag"`
+	Digest    string `json:"digest"`
+	SizeBytes int64  `json:"sizeBytes"`
+	BaseOS    string `json:"baseOs"`
+	CreatedAt string `json:"createdAt"`
+	Immutable bool   `json:"immutable"`
+	IsBuiltin bool   `json:"isBuiltin"`
+}
+
+// IsTemplate reports whether m is a committed custom template image.
+func (m Manifest) IsTemplate() bool {
+	return m.Labels != nil && m.Labels["strata.template"] == "true"
+}
+
+// IsBuiltinBase reports whether m is a protected built-in base OS image.
+func (m Manifest) IsBuiltinBase() bool {
+	if m.IsTemplate() {
+		return false
+	}
+	if m.Labels == nil {
+		return false
+	}
+	return m.Labels["strata.builtin"] == "true" || (m.Labels["strata.os"] != "" && m.Labels["strata.os"] == m.Name)
 }
 
 // Reference returns the canonical "name@version" identifier for m.
@@ -145,7 +175,7 @@ func CompareSemver(a, b string) int {
 	}
 }
 
-// ParseRef parses "name@version" or "name" strictly.
+// ParseRef parses "name@version", "name:version", or "name" strictly.
 func ParseRef(raw string) (Ref, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || strings.ContainsAny(trimmed, "/\\ \t\r\n") {
@@ -155,6 +185,16 @@ func ParseRef(raw string) (Ref, error) {
 		return Ref{}, fmt.Errorf("%w: multiple '@' in %q", ErrInvalidRef, raw)
 	}
 	if name, ver, hasAt := strings.Cut(trimmed, "@"); hasAt {
+		if err := ValidateName(name); err != nil {
+			return Ref{}, err
+		}
+		if _, err := ParseSemver(ver); err != nil {
+			return Ref{}, err
+		}
+		return Ref{Name: name, Version: ver, HasVersion: true}, nil
+	}
+	if strings.Count(trimmed, ":") == 1 {
+		name, ver, _ := strings.Cut(trimmed, ":")
 		if err := ValidateName(name); err != nil {
 			return Ref{}, err
 		}

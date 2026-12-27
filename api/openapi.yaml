@@ -874,6 +874,40 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /v1/sandboxes/{id}/commit-template:
+    post:
+      operationId: commitSandboxTemplate
+      summary: Scrub and seal a sandbox rootfs diff as an immutable template image
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommitTemplateRequest"
+      responses:
+        "201":
+          description: Immutable template image committed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitTemplateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /v1/sandboxes/{id}/exec:
     post:
       summary: Execute a non-interactive command inside a running sandbox and stream stdout/stderr/exit
@@ -2054,6 +2088,39 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LayerMeta"
+
+    CommitTemplateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - templateSlug
+        - versionTag
+      properties:
+        templateSlug:
+          type: string
+        versionTag:
+          type: string
+        description:
+          type: string
+        scrubPaths:
+          type: array
+          items:
+            type: string
+
+    CommitTemplateResponse:
+      type: object
+      additionalProperties: true
+      required:
+        - id
+        - name
+        - tag
+        - imageRef
+        - canonicalRef
+        - digest
+        - sizeBytes
+        - baseOs
+        - immutable
+        - sourceSandbox
 
     ImageManifest:
       type: object
