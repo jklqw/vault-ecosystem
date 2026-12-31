@@ -1,0 +1,14 @@
+services:
+  pqc-vault-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pqc-vault-api
+    ports:
+      - "${PQC_VAULT_PORT:-8000}:8000"
+    environment:
+      - PQC_VAULT_API_KEY=${PQC_VAULT_API_KEY:-}
+      - PQC_VAULT_CORS_ORIGINS=${PQC_VAULT_CORS_ORIGINS:-*}
+      - PQC_VAULT_MAX_PAYLOAD_BYTES=${PQC_VAULT_MAX_PAYLOAD_BYTES:-10485760}
+      - PQC_VAULT_MAX_FILE_BYTES=${PQC_VAULT_MAX_FILE_BYTES:-104857600}
+    restart: unless-stopped
