@@ -8,6 +8,7 @@ from app.models.sandbox_blob import SandboxBlob
 from app.models.sandbox_home_sync import SandboxHomeChange, SandboxHomeSyncVersion
 from app.models.share_link import ShareLink
 from app.models.user import User, UserRole, utcnow
+from app.models.zk_vault import UserVaultBootstrap, UserZkBlob
 
 __all__ = [
     "AuditLog",
@@ -20,5 +21,7 @@ __all__ = [
     "ShareLink",
     "User",
     "UserRole",
+    "UserVaultBootstrap",
+    "UserZkBlob",
     "utcnow",
 ]

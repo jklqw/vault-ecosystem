@@ -63,10 +63,10 @@ async def test_blob_full_crud_and_usage(client):
     put2 = await client.put(f"/v1/blobs/{bid}", headers=headers, content=payload)
     assert put2.status_code == 200
 
-    # PUT same ID with different size returns 409.
+    # PUT same ID with mismatched body returns 422 hash_mismatch.
     conflict = await client.put(f"/v1/blobs/{bid}", headers=headers, content=payload + b"extra")
-    assert conflict.status_code == 409
-    assert conflict.json()["code"] == "blob_size_conflict"
+    assert conflict.status_code == 422
+    assert conflict.json()["code"] == "hash_mismatch"
 
     # HEAD / GET / check / usage reflect stored blob.
     head = await client.head(f"/v1/blobs/{bid}", headers=headers)
@@ -104,9 +104,10 @@ async def test_blob_check_max_1000_ids(client):
 
 async def test_blob_list_prefix_and_cursor_pagination(client):
     headers = _auth_headers("owner-list")
-    ids = sorted([_blob_id(f"item-{i}".encode()) for i in range(5)])
-    for bid in ids:
-        resp = await client.put(f"/v1/blobs/{bid}", headers=headers, content=b"x")
+    items = sorted([(_blob_id(f"item-{i}".encode()), f"item-{i}".encode()) for i in range(5)], key=lambda t: t[0])
+    ids = [bid for bid, _ in items]
+    for bid, body in items:
+        resp = await client.put(f"/v1/blobs/{bid}", headers=headers, content=body)
         assert resp.status_code == 201
 
     page1 = await client.get("/v1/blobs?limit=2", headers=headers)
@@ -160,11 +161,13 @@ async def test_blob_enforces_owner_quota_with_507(client):
         await db.commit()
 
     headers = _auth_headers(user_id)
-    b1 = _blob_id(b"one")
-    b2 = _blob_id(b"two")
+    body1 = b"a" * 80
+    body2 = b"b" * 30
+    b1 = _blob_id(body1)
+    b2 = _blob_id(body2)
 
-    assert (await client.put(f"/v1/blobs/{b1}", headers=headers, content=b"a" * 80)).status_code == 201
-    resp = await client.put(f"/v1/blobs/{b2}", headers=headers, content=b"b" * 30)
+    assert (await client.put(f"/v1/blobs/{b1}", headers=headers, content=body1)).status_code == 201
+    resp = await client.put(f"/v1/blobs/{b2}", headers=headers, content=body2)
     assert resp.status_code == 507
     body = resp.json()
     assert body["code"] == "quota_exceeded"

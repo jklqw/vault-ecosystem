@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import uuid
 from typing import Any
 
@@ -69,7 +71,12 @@ async def _owner_quota_state(db: AsyncSession, owner_id: str) -> tuple[int, int]
         user_uuid = None
 
     if user_uuid is not None:
-        user = await db.scalar(select(User).where(User.id == user_uuid))
+        user = await db.scalar(
+            select(User)
+            .where(User.id == user_uuid)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if user is not None:
             drive_used = int(user.storage_used_bytes)
             quota_bytes = int(user.storage_quota_bytes)
@@ -245,6 +252,7 @@ async def put_blob(
     target, rel_path = resolve_blob_path(owner_id, blob_id)
     temp_path = create_temp_blob_path(target)
     written = 0
+    digest = hashlib.sha256()
 
     try:
         async with aiofiles.open(temp_path, "wb") as handle:
@@ -258,7 +266,15 @@ async def put_blob(
                         "payload_too_large",
                         f"Blob exceeds maximum size of {max_bytes} bytes",
                     )
+                digest.update(chunk)
                 await handle.write(chunk)
+
+        if not hmac.compare_digest(digest.hexdigest(), blob_id):
+            return _error(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "hash_mismatch",
+                "Blob body SHA-256 does not match blob ID",
+            )
 
         existing = await db.scalar(
             select(SandboxBlob).where(

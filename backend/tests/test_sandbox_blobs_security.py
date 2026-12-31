@@ -162,17 +162,19 @@ async def test_cross_owner_zero_dedupe_isolation(client, monkeypatch):
     assert (await client.delete(f"/v1/blobs/{bid}", headers=_hdrs("owner-b"))).status_code == 204
     assert (await client.get(f"/v1/blobs/{bid}", headers=_hdrs("owner-a"))).content == data_a
 
-    # Owner B PUT with same ID and DIFFERENT size succeeds in B's own isolated shard (no 409 leak!).
-    put_b = await client.put(f"/v1/blobs/{bid}", headers=_hdrs("owner-b"), content=data_b)
+    # Owner B PUT with same content succeeds in B's own isolated shard (zero cross-owner dedupe).
+    put_b = await client.put(f"/v1/blobs/{bid}", headers=_hdrs("owner-b"), content=data_a)
     assert put_b.status_code == 201
+    bid_b = _bid(data_b)
+    assert (await client.put(f"/v1/blobs/{bid_b}", headers=_hdrs("owner-b"), content=data_b)).status_code == 201
 
     assert (await client.get(f"/v1/blobs/{bid}", headers=_hdrs("owner-a"))).content == data_a
-    assert (await client.get(f"/v1/blobs/{bid}", headers=_hdrs("owner-b"))).content == data_b
+    assert (await client.get(f"/v1/blobs/{bid_b}", headers=_hdrs("owner-b"))).content == data_b
     assert (await client.get("/v1/blobs:usage", headers=_hdrs("owner-a"))).json() == {
         "bytes": len(data_a),
         "count": 1,
     }
     assert (await client.get("/v1/blobs:usage", headers=_hdrs("owner-b"))).json() == {
-        "bytes": len(data_b),
-        "count": 1,
+        "bytes": len(data_a) + len(data_b),
+        "count": 2,
     }

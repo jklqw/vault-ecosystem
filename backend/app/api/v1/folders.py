@@ -124,6 +124,30 @@ def _assert_not_locked_by_sandbox(folder: Folder) -> None:
         )
 
 
+async def _assert_subtree_unlocked(db: AsyncSession, user: User, root_folder: Folder) -> set[uuid.UUID]:
+    """Ensure neither root_folder nor any descendant is locked_by_sandbox.
+
+    Returns the complete set of folder IDs in the subtree (for cycle checks).
+    """
+    _assert_not_locked_by_sandbox(root_folder)
+    visited: set[uuid.UUID] = {root_folder.id}
+    pending = [root_folder.id]
+    while pending:
+        batch = pending[:200]
+        pending = pending[200:]
+        children = (
+            await db.execute(
+                select(Folder).where(Folder.owner_id == user.id, Folder.parent_id.in_(batch))
+            )
+        ).scalars().all()
+        for child in children:
+            _assert_not_locked_by_sandbox(child)
+            if child.id not in visited:
+                visited.add(child.id)
+                pending.append(child.id)
+    return visited
+
+
 @router.patch("/{folder_id}", response_model=FolderResponse)
 async def rename_folder(
     payload: FolderRename,
@@ -132,7 +156,7 @@ async def rename_folder(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Folder:
-    _assert_not_locked_by_sandbox(folder)
+    subtree_ids = await _assert_subtree_unlocked(db, user, folder)
 
     target_name = payload.name if payload.name is not None else folder.name
     moving = "parent_id" in payload.model_fields_set and payload.parent_id != folder.parent_id
@@ -142,6 +166,11 @@ async def rename_folder(
         if target_parent_id == folder.id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot move a folder into itself"
+            )
+        if target_parent_id in subtree_ids:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot move a folder into one of its descendants",
             )
         parent = await db.scalar(
             select(Folder).where(Folder.id == target_parent_id, Folder.owner_id == user.id)

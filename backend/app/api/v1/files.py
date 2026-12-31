@@ -277,8 +277,22 @@ async def rename_file(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> FileRecord:
+    in_sandbox_home = await is_in_sandbox_home(db, user.id, record.folder_id)
+    try:
+        if in_sandbox_home:
+            validated_sbx = validate_sandbox_home_filename(payload.name)
+            new_name = validated_sbx.filename
+            new_ext = validated_sbx.extension
+        else:
+            validated = validate_filename(payload.name)
+            new_name = validated.filename
+            new_ext = validated.extension
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
     previous = record.original_filename
-    record.original_filename = payload.name
+    record.original_filename = new_name
+    record.extension = new_ext
     await log_event(
         db,
         action="FILE_RENAMED",
@@ -286,7 +300,7 @@ async def rename_file(
         resource_id=str(record.id),
         user_id=user.id,
         ip_address=client_ip(request),
-        details={"from": previous, "to": payload.name},
+        details={"from": previous, "to": new_name},
     )
     await db.commit()
     await db.refresh(record)

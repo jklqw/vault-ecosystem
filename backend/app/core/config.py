@@ -50,6 +50,19 @@ class Settings(BaseSettings):
     # Fail-closed (503) when unset/empty.
     DRIVE_KEY_DERIVATION_MASTER_KEY: str = ""
 
+    # Optional Hearth API base URL for bidirectional account sync (unified platform).
+    HEARTH_API_URL: str = ""
+
+    # Zero-Knowledge Blob API (/api/v1/blobs*, /api/v1/vault/*)
+    ZK_BLOB_MAX_BYTES: int = 16 * 1024 * 1024  # 16 MiB hard cap
+
+    # Hybrid PQC Server Response Signing (HYBRID-MLDSA87-ED25519)
+    DRIVE_SERVER_SIGN_ED25519_PRIV_B64U: str = ""
+    DRIVE_SERVER_SIGN_MLDSA87_SEED_B64U: str = ""
+    DRIVE_SERVER_SIGN_KEY_PATH: Path | None = None
+    PQC_VAULT_URL: str = ""
+    PQC_VAULT_API_KEY: str = ""
+
     # CORS
     ALLOWED_ORIGINS: Union[List[str], str] = [
         "http://localhost:5173",

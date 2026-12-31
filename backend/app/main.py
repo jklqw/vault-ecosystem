@@ -4,18 +4,31 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
-from app.api.v1 import admin, auth, blobs, files, folders, keys, sandbox_homes, shares
+from app.api.v1 import (
+    admin,
+    auth,
+    blobs,
+    files,
+    folders,
+    internal_users,
+    keys,
+    sandbox_homes,
+    shares,
+    zk_blobs,
+    zk_vault,
+)
 from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.sandbox_auth import SandboxContractError
 from app.db.session import AsyncSessionLocal
 from app.services.audit_service import client_ip, log_event
+from app.services.server_signer import get_server_signer
 from app.services.storage_service import SecurityViolationError
 
 
@@ -36,13 +49,74 @@ app = FastAPI(
 
 app.state.limiter = limiter
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
-)
+ZK_CORS_HEADERS = [
+    "Authorization",
+    "Content-Type",
+    "ETag",
+    "If-Match",
+    "X-Vault-Data-Type",
+    "X-Blob-Kind",
+    "X-Ciphertext-SHA256",
+    "X-Chunk-Index",
+    "X-Chunk-Total",
+    "X-Server-Alg",
+    "X-Server-Timestamp",
+    "X-Server-Signature",
+]
+
+
+def _is_strict_api_path(path: str) -> bool:
+    api_prefix = settings.API_V1_STR.rstrip("/")
+    return (
+        path == "/health"
+        or path == api_prefix
+        or path.startswith(api_prefix + "/")
+        or path == "/v1"
+        or path.startswith("/v1/")
+    )
+
+
+def _is_zk_signed_path(path: str) -> bool:
+    api_prefix = settings.API_V1_STR.rstrip("/")
+    return (
+        path == f"{api_prefix}/blobs"
+        or path.startswith(f"{api_prefix}/blobs/")
+        or path == f"{api_prefix}/vault"
+        or path.startswith(f"{api_prefix}/vault/")
+    )
+
+
+class HybridSignatureMiddleware(BaseHTTPMiddleware):
+    """Signs /api/v1/blobs* and /api/v1/vault/* responses with HYBRID-MLDSA87-ED25519."""
+
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        if request.method == "OPTIONS" or not _is_zk_signed_path(request.url.path):
+            return response
+
+        body_chunks: list[bytes] = []
+        async for chunk in response.body_iterator:
+            body_chunks.append(chunk if isinstance(chunk, bytes) else chunk.encode("utf-8"))
+        body = b"".join(body_chunks)
+
+        path_with_query = request.url.path
+        if request.url.query:
+            path_with_query = f"{path_with_query}?{request.url.query}"
+
+        signer = get_server_signer()
+        sig_headers = signer.sign_response_headers(request.method, path_with_query, body)
+        headers = dict(response.headers)
+        headers.pop("content-length", None)
+        headers.update(sig_headers)
+        if body and response.status_code != 204:
+            headers["content-length"] = str(len(body))
+
+        return Response(
+            content=b"" if response.status_code == 204 else body,
+            status_code=response.status_code,
+            headers=headers,
+            media_type=response.media_type,
+        )
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -55,9 +129,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
         if "Content-Security-Policy" not in response.headers:
             path = request.url.path
-            api_prefix = settings.API_V1_STR.rstrip("/")
-            # Strict CSP for JSON/system API endpoints and file-streaming responses.
-            if path == "/health" or path == api_prefix or path.startswith(api_prefix + "/"):
+            # Strict CSP for JSON/system API endpoints, internal /v1/*, ZK blobs/vault, and file streams.
+            if _is_strict_api_path(path):
                 response.headers["Content-Security-Policy"] = (
                     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
                 )
@@ -77,7 +150,17 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+app.add_middleware(HybridSignatureMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
+# CORSMiddleware registered last so it wraps outermost (handles preflight & exposes ZK/PQC headers).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=ZK_CORS_HEADERS,
+    expose_headers=ZK_CORS_HEADERS,
+)
 
 
 @app.exception_handler(SandboxContractError)
@@ -137,9 +220,12 @@ app.include_router(folders.router, prefix=settings.API_V1_STR)
 app.include_router(files.router, prefix=settings.API_V1_STR)
 app.include_router(shares.router, prefix=settings.API_V1_STR)
 app.include_router(admin.router, prefix=settings.API_V1_STR)
+app.include_router(zk_vault.router, prefix=settings.API_V1_STR)
+app.include_router(zk_blobs.router, prefix=settings.API_V1_STR)
 app.include_router(blobs.router)
 app.include_router(sandbox_homes.router)
 app.include_router(keys.router)
+app.include_router(internal_users.router)
 
 
 @app.get("/health", tags=["system"])

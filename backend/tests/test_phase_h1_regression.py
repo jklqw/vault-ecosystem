@@ -74,13 +74,14 @@ async def test_phase_h1_full_drive_hearth_strata_journey(client, monkeypatch):
 
     assert (await client.put(f"/v1/blobs/{bid}", headers=_svc(alice_id), content=blob_a)).status_code == 201
     assert (await client.put(f"/v1/blobs/{bid}", headers=_svc(alice_id), content=blob_a)).status_code == 200
-    assert (await client.put(f"/v1/blobs/{bid}", headers=_svc(alice_id), content=blob_a + b"!")).status_code == 409
+    assert (await client.put(f"/v1/blobs/{bid}", headers=_svc(alice_id), content=blob_a + b"!")).status_code == 422
 
-    # Bob cannot read/detect Alice's blob and can store a different-size blob under the same ID.
+    # Bob cannot read/detect Alice's blob and can store his own content-hashed blob in isolation.
+    bid_b = _sha(blob_b)
     assert (await client.head(f"/v1/blobs/{bid}", headers=_svc(bob_id))).status_code == 404
-    assert (await client.put(f"/v1/blobs/{bid}", headers=_svc(bob_id), content=blob_b)).status_code == 201
+    assert (await client.put(f"/v1/blobs/{bid_b}", headers=_svc(bob_id), content=blob_b)).status_code == 201
     assert (await client.get(f"/v1/blobs/{bid}", headers=_svc(alice_id))).content == blob_a
-    assert (await client.get(f"/v1/blobs/{bid}", headers=_svc(bob_id))).content == blob_b
+    assert (await client.get(f"/v1/blobs/{bid_b}", headers=_svc(bob_id))).content == blob_b
 
     # Quota 507 check when Alice exceeds her quota.
     async with AsyncSessionLocal() as db:
@@ -89,8 +90,9 @@ async def test_phase_h1_full_drive_hearth_strata_journey(client, monkeypatch):
         alice.storage_quota_bytes = len(blob_a) + 10
         await db.commit()
 
+    over_bytes = b"x" * 20
     over = await client.put(
-        f"/v1/blobs/{_sha(b'overflow')}", headers=_svc(alice_id), content=b"x" * 20
+        f"/v1/blobs/{_sha(over_bytes)}", headers=_svc(alice_id), content=over_bytes
     )
     assert over.status_code == 507
     assert over.json()["code"] == "quota_exceeded"
@@ -196,10 +198,11 @@ def test_alembic_migration_chain_linear_single_head():
     script = ScriptDirectory.from_config(cfg)
 
     heads = script.get_heads()
-    assert heads == ["0004_sandbox_home_sync"]
+    assert heads == ["0005_zk_vault_and_blobs"]
 
     revisions = [rev.revision for rev in script.walk_revisions()]
     assert revisions == [
+        "0005_zk_vault_and_blobs",
         "0004_sandbox_home_sync",
         "0003_sandbox_home_folder",
         "0002_sandbox_blobs",

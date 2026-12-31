@@ -21,6 +21,7 @@ from app.db.session import get_db
 from app.models import User, UserRole
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserResponse
 from app.services.audit_service import client_ip, log_event
+from app.services.hearth_account_sync import sync_account_to_hearth
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
@@ -95,6 +96,7 @@ async def register(
     )
     await db.commit()
     await db.refresh(user)
+    await sync_account_to_hearth(email=user.email, full_name=user.full_name, user_id=str(user.id))
     return user
 
 
@@ -133,6 +135,7 @@ async def login(
         ip_address=client_ip(request),
         commit=True,
     )
+    await sync_account_to_hearth(email=user.email, full_name=user.full_name, user_id=str(user.id))
     return response
 
 
