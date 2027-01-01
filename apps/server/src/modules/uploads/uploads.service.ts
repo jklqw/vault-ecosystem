@@ -97,11 +97,36 @@ export class UploadsService {
    * Validate magic bytes, re-encode rasters through sharp (strips EXIF/GPS and
    * neutralizes polyglot payloads), sanitize SVGs, then store in object storage.
    */
-  async store(boardId: string, file: { buffer: Buffer; size: number }): Promise<StoredImage> {
+  async store(
+    boardId: string,
+    file: { buffer: Buffer; size: number },
+    options: { encrypted?: boolean } = {},
+  ): Promise<StoredImage> {
     if (file.size <= 0 || file.size > UPLOAD_MAX_BYTES) {
       throw new PayloadTooLargeException(
         `Images must be between 1 byte and ${UPLOAD_MAX_BYTES} bytes`,
       );
+    }
+
+    // For E2EE boards, MinIO/S3 strictly holds opaque client-side ciphertext (`.enc`).
+    if (options.encrypted) {
+      const id = randomUUID();
+      const key = `boards/${boardId}/${id}.enc`;
+      await this.s3.send(
+        new PutObjectCommand({
+          Bucket: this.env.MINIO_BUCKET,
+          Key: key,
+          Body: file.buffer,
+          ContentType: 'application/octet-stream',
+          CacheControl: 'public, max-age=31536000, immutable',
+        }),
+      );
+      return {
+        id,
+        url: `${this.env.MINIO_PUBLIC_URL.replace(/\/$/, '')}/${key}`,
+        width: 0,
+        height: 0,
+      };
     }
 
     const kind = sniffImageKind(file.buffer);

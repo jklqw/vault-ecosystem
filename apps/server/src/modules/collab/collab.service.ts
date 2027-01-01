@@ -29,6 +29,7 @@ import { PermissionsService } from '../permissions/permissions.service';
 import { copyCodeBoardRoots } from '../boards/templates';
 import { PersistenceService } from './persistence.service';
 import { classifyYjsMessage, decideYjsMessageAllowance } from './rbac-filter';
+import { encodeEncryptedWsFrame, type EncryptedBoardUpdateEnvelope } from '@syncboard/shared';
 import {
   encodeAwarenessMessage,
   encodeSyncReplyToStep1,
@@ -40,12 +41,15 @@ import {
 
 interface Room {
   boardId: string;
+  isEncrypted: boolean;
   doc: Y.Doc;
   awareness: Awareness;
   sockets: Set<WebSocket>;
   subscribed: boolean;
   version: number;
   updateCount: number;
+  encryptedSeq: number;
+  encryptedTotalBytes: number;
 }
 
 interface SocketMeta {
@@ -118,23 +122,39 @@ export class CollabService implements OnModuleDestroy {
   private async hydrate(boardId: string): Promise<Room> {
     const board = await this.prisma.board.findUnique({
       where: { id: boardId },
-      select: { yjsState: true, stateVersion: true },
+      select: { yjsState: true, stateVersion: true, isEncrypted: true },
     });
     if (!board) throw new NotFoundException('Board not found');
 
     const doc = new Y.Doc();
-    if (board.yjsState) {
+    let encryptedSeq = 0;
+    let encryptedTotalBytes = 0;
+
+    if (board.isEncrypted) {
+      // Encrypted boards NEVER pass ciphertext into server-side Y.applyUpdate().
+      const agg = await this.prisma.boardEncryptedUpdate.aggregate({
+        where: { boardId },
+        _max: { seq: true },
+        _sum: { sizeBytes: true },
+      });
+      encryptedSeq = agg._max.seq ?? 0;
+      encryptedTotalBytes = agg._sum.sizeBytes ?? 0;
+    } else if (board.yjsState) {
       Y.applyUpdate(doc, new Uint8Array(board.yjsState));
     }
+
     const awareness = new Awareness(doc);
     return {
       boardId,
+      isEncrypted: board.isEncrypted,
       doc,
       awareness,
       sockets: new Set<WebSocket>(),
       subscribed: false,
       version: board.stateVersion,
       updateCount: 0,
+      encryptedSeq,
+      encryptedTotalBytes,
     };
   }
 
@@ -187,7 +207,24 @@ export class CollabService implements OnModuleDestroy {
     const firstClient = room.sockets.size === 1;
     if (firstClient) await this.subscribe(room);
 
-    socket.send(Buffer.from(encodeSyncStep1(room.doc)));
+    if (room.isEncrypted) {
+      // Replay stored opaque encrypted update envelopes; client decrypts with BoardKey.
+      const updates = await this.prisma.boardEncryptedUpdate.findMany({
+        where: { boardId: room.boardId },
+        orderBy: { seq: 'asc' },
+        select: { envelopeJson: true },
+      });
+      for (const row of updates) {
+        try {
+          const env = JSON.parse(row.envelopeJson) as EncryptedBoardUpdateEnvelope;
+          socket.send(Buffer.from(encodeEncryptedWsFrame(env)));
+        } catch {
+          // Skip malformed historical envelope without crashing socket
+        }
+      }
+    } else {
+      socket.send(Buffer.from(encodeSyncStep1(room.doc)));
+    }
     const awarenessSnapshot = this.sanitizeAwareness(
       room,
       encodeAwarenessUpdate(room.awareness, [...room.awareness.getStates().keys()]),
@@ -301,6 +338,61 @@ export class CollabService implements OnModuleDestroy {
 
     const { room } = meta;
     const update = message.update ?? new Uint8Array();
+
+    if (message.kind === 'encrypted-update') {
+      if (!room.isEncrypted) {
+        await this.auditViolation(meta, 'encrypted-frame-on-plaintext-board', message.kind);
+        socket.close(1008, 'Board is not configured for E2EE');
+        return;
+      }
+      const nextBytes = room.encryptedTotalBytes + update.byteLength;
+      if (nextBytes > this.env.MAX_DOCUMENT_BYTES) {
+        await this.auditViolation(meta, 'document-size-cap', 'payload-cap');
+        socket.close(1009, 'Encrypted document size limit exceeded');
+        return;
+      }
+      const envelopeJson = Buffer.from(update).toString('utf8');
+      let parsed: EncryptedBoardUpdateEnvelope;
+      try {
+        parsed = JSON.parse(envelopeJson) as EncryptedBoardUpdateEnvelope;
+      } catch {
+        socket.close(1007, 'Invalid encrypted update JSON');
+        return;
+      }
+      if (parsed.v !== 2 || parsed.alg !== 'AES-256-GCM' || parsed.boardId !== room.boardId) {
+        socket.close(1007, 'Invalid encrypted update envelope');
+        return;
+      }
+      room.encryptedSeq += 1;
+      room.encryptedTotalBytes = nextBytes;
+      await this.prisma.boardEncryptedUpdate.create({
+        data: {
+          boardId: room.boardId,
+          seq: room.encryptedSeq,
+          authorId: meta.userId,
+          envelopeJson,
+          sizeBytes: update.byteLength,
+        },
+      });
+      await this.prisma.board.update({
+        where: { id: room.boardId },
+        data: { stateVersion: { increment: 1 }, updatedAt: new Date() },
+      });
+      this.broadcastToRoom(room, data, socket);
+      await this.publish(room, 'update', data, update);
+      return;
+    }
+
+    if (room.isEncrypted && message.kind === 'sync-step1') {
+      // Encrypted rooms have no server-side CRDT state to diff.
+      return;
+    }
+
+    if (room.isEncrypted && (message.kind === 'sync-step2' || message.kind === 'sync-update')) {
+      await this.auditViolation(meta, 'plaintext-frame-on-encrypted-board', message.kind);
+      socket.close(1008, 'Plaintext Yjs updates rejected on E2EE board');
+      return;
+    }
 
     if (message.kind === 'sync-step1') {
       // The classifier already unwrapped the varUint8Array state vector.
@@ -453,10 +545,12 @@ export class CollabService implements OnModuleDestroy {
     try {
       const framed = Buffer.from(envelope.framed, 'base64');
       if (envelope.kind === 'update') {
-        const update = Buffer.from(envelope.update ?? '', 'base64');
-        Y.applyUpdate(room.doc, update, 'redis');
+        if (!room.isEncrypted) {
+          const update = Buffer.from(envelope.update ?? '', 'base64');
+          Y.applyUpdate(room.doc, update, 'redis');
+          this.schedulePersistence(room);
+        }
         this.broadcastToRoom(room, framed);
-        this.schedulePersistence(room);
       } else if (envelope.kind === 'awareness') {
         const update = this.sanitizeAwareness(room, Buffer.from(envelope.update ?? '', 'base64'));
         applyAwarenessUpdate(room.awareness, update, 'redis');

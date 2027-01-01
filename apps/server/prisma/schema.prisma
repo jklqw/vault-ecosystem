@@ -21,20 +21,24 @@ enum BoardType {
 }
 
 model User {
-  id           String         @id @default(cuid())
-  email        String         @unique
-  username     String         @unique
-  displayName  String
-  passwordHash String
-  avatarColor  String         @default("#5B8E7D")
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-  boards       Board[]
-  memberships  BoardMember[]
-  snapshots    BoardSnapshot[]
-  comments     BoardComment[]
-  auditLogs    AuditLog[]
-  refreshTokens RefreshToken[]
+  id                String          @id @default(cuid())
+  email             String          @unique
+  username          String          @unique
+  displayName       String
+  passwordHash      String
+  avatarColor       String          @default("#5B8E7D")
+  encKeyKid         String?
+  signKeyKid        String?
+  encPublicKeyJson  String?
+  signPublicKeyJson String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  boards            Board[]
+  memberships       BoardMember[]
+  snapshots         BoardSnapshot[]
+  comments          BoardComment[]
+  auditLogs         AuditLog[]
+  refreshTokens     RefreshToken[]
 }
 
 model RefreshToken {
@@ -55,40 +59,58 @@ model RefreshToken {
 }
 
 model Board {
-  id           String         @id @default(cuid())
-  title        String
-  type         BoardType      @default(WHITEBOARD)
-  ownerId      String
-  folderName   String?
-  isFavorite   Boolean        @default(false)
-  isArchived   Boolean        @default(false)
-  yjsState     Bytes?
-  stateVersion Int            @default(0)
-  shareToken   String?        @unique
-  shareRole    Role           @default(VIEWER)
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-  owner        User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  members      BoardMember[]
-  snapshots    BoardSnapshot[]
-  comments     BoardComment[]
-  auditLogs    AuditLog[]
+  id                String                 @id @default(cuid())
+  title             String
+  type              BoardType              @default(WHITEBOARD)
+  ownerId           String
+  folderName        String?
+  isFavorite        Boolean                @default(false)
+  isArchived        Boolean                @default(false)
+  isEncrypted       Boolean                @default(false)
+  encryptionVersion Int?
+  yjsState          Bytes?
+  stateVersion      Int                    @default(0)
+  shareTokenHash    String?                @unique
+  shareRole         Role                   @default(VIEWER)
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  owner             User                   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  members           BoardMember[]
+  snapshots         BoardSnapshot[]
+  comments          BoardComment[]
+  auditLogs         AuditLog[]
+  encryptedUpdates  BoardEncryptedUpdate[]
 
   @@index([ownerId, updatedAt])
   @@index([folderName])
 }
 
 model BoardMember {
-  id        String   @id @default(cuid())
-  boardId   String
-  userId    String
-  role      Role
-  createdAt DateTime @default(now())
-  board     Board    @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id              String   @id @default(cuid())
+  boardId         String
+  userId          String
+  role            Role
+  wrappedBoardKey String?
+  createdAt       DateTime @default(now())
+  board           Board    @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([boardId, userId])
   @@index([userId])
+}
+
+model BoardEncryptedUpdate {
+  id           String   @id @default(cuid())
+  boardId      String
+  seq          Int
+  authorId     String?
+  envelopeJson String
+  sizeBytes    Int
+  createdAt    DateTime @default(now())
+  board        Board    @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@unique([boardId, seq])
+  @@index([boardId, seq])
 }
 
 model BoardSnapshot {

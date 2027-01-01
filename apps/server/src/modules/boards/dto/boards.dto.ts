@@ -11,6 +11,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { LIMITS } from '@syncboard/shared';
 import { BOARD_TEMPLATES, BOARD_TYPES, type BoardTemplate, type BoardType } from '../templates';
 
 export const BOARD_FILTERS = ['recent', 'owned', 'shared', 'favorites', 'archived'] as const;
@@ -20,7 +21,7 @@ export type BoardFilter = (typeof BOARD_FILTERS)[number];
 export class CreateBoardDto {
   @IsString()
   @MinLength(1)
-  @MaxLength(200)
+  @MaxLength(LIMITS.BOARD_TITLE_MAX)
   title!: string;
 
   @IsOptional()
@@ -33,20 +34,42 @@ export class CreateBoardDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(120)
+  @MaxLength(LIMITS.FOLDER_NAME_MAX)
   folderName?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isEncrypted?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(2)
+  @Max(2)
+  encryptionVersion?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(16_384)
+  ownerWrappedBoardKey?: string;
+}
+
+export class CreateEncryptedUpdateDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(LIMITS.MAX_WS_FRAME_BYTES)
+  envelopeJson!: string;
 }
 
 export class UpdateBoardDto {
   @IsOptional()
   @IsString()
   @MinLength(1)
-  @MaxLength(200)
+  @MaxLength(LIMITS.BOARD_TITLE_MAX)
   title?: string;
 
   @IsOptional()
   @IsString()
-  @MaxLength(120)
+  @MaxLength(LIMITS.FOLDER_NAME_MAX)
   folderName?: string;
 
   @IsOptional()
@@ -89,7 +112,7 @@ export class BoardQueryDto {
 export class CreateCommentDto {
   @IsString()
   @MinLength(1)
-  @MaxLength(5000)
+  @MaxLength(LIMITS.COMMENT_BODY_MAX)
   body!: string;
 
   @IsOptional()
@@ -119,6 +142,6 @@ export class ResolveCommentDto {
 export class CreateSnapshotDto {
   @IsString()
   @MinLength(1)
-  @MaxLength(120)
+  @MaxLength(LIMITS.SNAPSHOT_LABEL_MAX)
   label!: string;
 }

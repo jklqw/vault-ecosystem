@@ -4,6 +4,7 @@ export const LIMITS = {
   MAX_ELEMENT_SIZE_BYTES: 64 * 1024,
   MAX_UPLOAD_BYTES: 5 * 1024 * 1024,
   MAX_UPLOAD_DIMENSION: 8192,
+  MAX_DOCUMENT_BYTES: 8 * 1024 * 1024,
   MAX_WS_FRAME_BYTES: 1024 * 1024,
   MAX_WS_FRAMES_PER_SECOND: 120,
   CURSOR_HZ: 30,
@@ -13,16 +14,21 @@ export const LIMITS = {
   MIN_ZOOM: 0.1,
   MAX_ZOOM: 5,
   GRID_SIZE: 24,
+  BOARD_TITLE_MAX: 200,
+  FOLDER_NAME_MAX: 120,
+  COMMENT_BODY_MAX: 5000,
+  SNAPSHOT_LABEL_MAX: 120,
 } as const;
 
 export const API_PREFIX = '/api/v1';
 
-/** Binary Yjs message opcodes as defined by y-protocols. */
+/** Binary Yjs message opcodes as defined by y-protocols + SyncBoard E2EE opcode. */
 export const WS_MESSAGE = {
   SYNC: 0,
   AWARENESS: 1,
   AUTH: 2,
   REVOKE: 3,
+  ENCRYPTED_UPDATE: 4,
 } as const;
 
 /** Muted pastel presence palette; never neon. */

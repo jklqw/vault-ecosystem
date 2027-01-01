@@ -95,6 +95,8 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, skipRefresh = false, headers, ...rest } = options;
   const resolvedHeaders = new Headers(headers);
+  // Required by server CsrfGuard on cookie-authenticated mutations (/auth/refresh, /auth/logout).
+  resolvedHeaders.set('X-Requested-With', 'XMLHttpRequest');
   if (accessToken) resolvedHeaders.set('Authorization', `Bearer ${accessToken}`);
   if (body !== undefined && !(body instanceof FormData)) {
     resolvedHeaders.set('Content-Type', 'application/json');

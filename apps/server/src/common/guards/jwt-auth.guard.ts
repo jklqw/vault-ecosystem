@@ -14,12 +14,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { setRequestUser, type AuthenticatedUser } from '../types';
 
-export interface AccessTokenPayload {
-  sub: string;
-  email: string;
-  username: string;
-  fam: string;
-}
+import type { AccessTokenPayload } from '@syncboard/shared';
+export type { AccessTokenPayload };
 
 export function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization;

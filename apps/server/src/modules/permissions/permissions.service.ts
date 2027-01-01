@@ -8,9 +8,16 @@ import { RedisService } from '../../common/redis/redis.service';
 import { AuditService } from '../audit/audit.service';
 import type { InviteMemberDto, ShareLinkDto, UpdateMemberRoleDto } from './dto/permissions.dto';
 
-function safeEqualHex(a: string, b: string): boolean {
-  const left = Buffer.from(createHash('sha256').update(a).digest('hex'), 'hex');
-  const right = Buffer.from(createHash('sha256').update(b).digest('hex'), 'hex');
+export function hashShareToken(token: string): string {
+  return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+/** Constant-time verification of a raw share token against its stored SHA-256 hex digest. */
+export function verifyShareTokenHash(rawToken: string, storedHashHex: string): boolean {
+  const actualHex = hashShareToken(rawToken);
+  if (actualHex.length !== storedHashHex.length) return false;
+  const left = Buffer.from(actualHex, 'hex');
+  const right = Buffer.from(storedHashHex, 'hex');
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
@@ -26,7 +33,7 @@ export class PermissionsService {
   async getRole(userId: string, boardId: string, shareToken?: string): Promise<Role | null> {
     const board = await this.prisma.board.findUnique({
       where: { id: boardId },
-      select: { ownerId: true, shareToken: true, shareRole: true },
+      select: { ownerId: true, shareTokenHash: true, shareRole: true },
     });
     if (!board) return null;
     if (board.ownerId === userId) return Role.OWNER;
@@ -37,7 +44,11 @@ export class PermissionsService {
     });
     if (membership) return membership.role;
 
-    if (shareToken && board.shareToken && safeEqualHex(shareToken, board.shareToken)) {
+    if (
+      shareToken &&
+      board.shareTokenHash &&
+      verifyShareTokenHash(shareToken, board.shareTokenHash)
+    ) {
       return board.shareRole;
     }
     return null;
@@ -51,6 +62,7 @@ export class PermissionsService {
         id: true,
         userId: true,
         role: true,
+        wrappedBoardKey: true,
         createdAt: true,
         user: {
           select: {
@@ -59,6 +71,9 @@ export class PermissionsService {
             username: true,
             displayName: true,
             avatarColor: true,
+            encKeyKid: true,
+            signKeyKid: true,
+            encPublicKeyJson: true,
           },
         },
       },
@@ -66,10 +81,14 @@ export class PermissionsService {
     return members.map((member) => ({
       userId: member.userId,
       role: member.role,
+      wrappedBoardKey: member.wrappedBoardKey,
       email: member.user.email,
       username: member.user.username,
       displayName: member.user.displayName,
       avatarColor: member.user.avatarColor,
+      encKeyKid: member.user.encKeyKid,
+      signKeyKid: member.user.signKeyKid,
+      encPublicKeyJson: member.user.encPublicKeyJson,
     }));
   }
 
@@ -90,6 +109,8 @@ export class PermissionsService {
         username: true,
         displayName: true,
         avatarColor: true,
+        encKeyKid: true,
+        encPublicKeyJson: true,
       },
     });
     if (!user) throw new NotFoundException('User not found');
@@ -108,8 +129,16 @@ export class PermissionsService {
     });
     const member = await this.prisma.boardMember.upsert({
       where: { boardId_userId: { boardId, userId: user.id } },
-      create: { boardId, userId: user.id, role: dto.role },
-      update: { role: dto.role },
+      create: {
+        boardId,
+        userId: user.id,
+        role: dto.role,
+        ...(dto.wrappedBoardKey !== undefined ? { wrappedBoardKey: dto.wrappedBoardKey } : {}),
+      },
+      update: {
+        role: dto.role,
+        ...(dto.wrappedBoardKey !== undefined ? { wrappedBoardKey: dto.wrappedBoardKey } : {}),
+      },
     });
 
     if (previous && previous.role !== dto.role) {
@@ -124,16 +153,23 @@ export class PermissionsService {
       actorId,
       boardId,
       ipAddress,
-      metadata: { userId: user.id, role: dto.role },
+      metadata: {
+        userId: user.id,
+        role: dto.role,
+        hasWrappedBoardKey: Boolean(dto.wrappedBoardKey),
+      },
     });
 
     return {
       userId: user.id,
       role: member.role,
+      wrappedBoardKey: member.wrappedBoardKey,
       email: user.email,
       username: user.username,
       displayName: user.displayName,
       avatarColor: user.avatarColor,
+      encKeyKid: user.encKeyKid,
+      encPublicKeyJson: user.encPublicKeyJson,
     };
   }
 
@@ -221,16 +257,19 @@ export class PermissionsService {
     return { ok: true };
   }
 
-  /** Return the active invite link, or null when sharing by link is disabled. */
+  /**
+   * Returns share link status without leaking the token (only a SHA-256 hash is stored).
+   * Raw tokens are returned strictly once on creation or rotation.
+   */
   async getShareLink(boardId: string) {
     const board = await this.prisma.board.findUnique({
       where: { id: boardId },
-      select: { shareToken: true, shareRole: true },
+      select: { shareTokenHash: true, shareRole: true },
     });
-    if (!board?.shareToken) return null;
+    if (!board?.shareTokenHash) return null;
     return {
-      token: board.shareToken,
-      url: `/board/${boardId}?token=${encodeURIComponent(board.shareToken)}`,
+      configured: true,
+      url: null,
       role: board.shareRole,
     };
   }
@@ -243,9 +282,10 @@ export class PermissionsService {
     rotate = false,
   ) {
     const token = randomBytes(32).toString('base64url');
+    const shareTokenHash = hashShareToken(token);
     await this.prisma.board.update({
       where: { id: boardId },
-      data: { shareToken: token, shareRole: dto.role },
+      data: { shareTokenHash, shareRole: dto.role },
     });
     await this.audit.log(rotate ? 'BOARD_SHARE_LINK_ROTATED' : 'BOARD_SHARE_LINK_CREATED', {
       actorId,
@@ -267,7 +307,7 @@ export class PermissionsService {
   ): Promise<{ ok: true }> {
     await this.prisma.board.update({
       where: { id: boardId },
-      data: { shareToken: null, shareRole: Role.VIEWER },
+      data: { shareTokenHash: null, shareRole: Role.VIEWER },
     });
     await this.audit.log('BOARD_SHARE_LINK_DISABLED', {
       actorId,

@@ -3,6 +3,7 @@ import {
   Controller,
   Param,
   Post,
+  Query,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -29,10 +30,18 @@ export class UploadsController {
       limits: { fileSize: UPLOAD_MAX_BYTES, files: 1 },
     }),
   )
-  upload(@Param('boardId') boardId: string, @UploadedFile() file: Express.Multer.File | undefined) {
+  upload(
+    @Param('boardId') boardId: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Query('encrypted') encrypted?: string,
+  ) {
     if (!file) {
       throw new BadRequestException('Missing file — send multipart field "file"');
     }
-    return this.uploads.store(boardId, { buffer: file.buffer, size: file.size });
+    return this.uploads.store(
+      boardId,
+      { buffer: file.buffer, size: file.size },
+      { encrypted: encrypted === '1' || encrypted === 'true' },
+    );
   }
 }

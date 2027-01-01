@@ -1,13 +1,39 @@
 import * as Y from 'yjs';
+import { parseElement } from '@syncboard/shared';
 import {
+  BOARD_TEMPLATES,
   buildCodeBoardState,
   buildMarkdownBoardState,
+  buildTemplateState,
   CODE_META_ROOT,
   CODE_TEXT_ROOT,
   DEFAULT_CODE_LANGUAGE,
   DEFAULT_MARKDOWN_LANGUAGE,
   copyCodeBoardRoots,
 } from './templates';
+
+const JSON_FIELDS = new Set(['style', 'points', 'startBinding', 'endBinding']);
+
+describe('buildTemplateState (Phase 5 schema validity)', () => {
+  it.each(BOARD_TEMPLATES)('emits 100%% valid CanvasElements for template "%s"', (template) => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, new Uint8Array(buildTemplateState(template)));
+    const elements = doc.getMap<Y.Map<unknown>>('elements');
+
+    elements.forEach((map) => {
+      const raw: Record<string, unknown> = {};
+      map.forEach((value, key) => {
+        raw[key] = typeof value === 'string' && JSON_FIELDS.has(key) ? JSON.parse(value) : value;
+      });
+      // Must NOT throw (previously `diamond` and points-less `arrow` failed!)
+      const parsed = parseElement(raw);
+      expect(parsed.type).not.toBe('diamond');
+      if (parsed.type === 'arrow') {
+        expect(parsed.points.length).toBeGreaterThanOrEqual(2);
+      }
+    });
+  });
+});
 
 describe('buildCodeBoardState', () => {
   it('seeds a collaborative text root and editor metadata', () => {

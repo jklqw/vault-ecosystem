@@ -7,6 +7,7 @@ import * as sync from 'y-protocols/sync';
 export const MSG_SYNC = 0;
 export const MSG_AWARENESS = 1;
 export const MSG_AUTH = 2;
+export const MSG_ENCRYPTED_UPDATE = 4;
 
 /** Sync sub-types, re-exported from y-protocols/sync. */
 export const SYNC_STEP1 = sync.messageYjsSyncStep1;

@@ -3,9 +3,18 @@ import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from 'y-protocols/sync';
 
-/** Outer message opcodes (mirrors server MSG_SYNC / MSG_AWARENESS). */
-const messageSync = 0;
-const messageAwareness = 1;
+import {
+  WS_MESSAGE,
+  decodeEncryptedWsFrame,
+  decryptBoardUpdate,
+  encodeEncryptedWsFrame,
+  encryptBoardUpdate,
+} from '@syncboard/shared';
+
+/** Outer message opcodes (mirrors server MSG_SYNC / MSG_AWARENESS / MSG_ENCRYPTED_UPDATE). */
+const messageSync = WS_MESSAGE.SYNC;
+const messageAwareness = WS_MESSAGE.AWARENESS;
+const messageEncryptedUpdate = WS_MESSAGE.ENCRYPTED_UPDATE;
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import { API_URL } from '../../app/api';
 import { boardsApi } from '../../app/api';
@@ -54,6 +63,8 @@ export interface ProviderOptions {
   doc: Y.Doc;
   awareness: Awareness;
   canWrite: boolean;
+  /** When provided, Yjs updates are encrypted client-side with `AES-256-GCM` under `boardKey`. */
+  boardKey?: Uint8Array;
   onStatus: (status: ConnectionStatus) => void;
   /** JSON control frames from the server (errors, role changes, comments). */
   onJson?: (message: unknown) => void;
@@ -102,7 +113,9 @@ export class YjsWebSocketProvider {
       socket.onopen = () => {
         this.reconnectAttempt = 0;
         this.setStatus('connected');
-        socket.send(syncFrame(messageYjsSyncStep1, Y.encodeStateVector(this.options.doc)));
+        if (!this.options.boardKey) {
+          socket.send(syncFrame(messageYjsSyncStep1, Y.encodeStateVector(this.options.doc)));
+        }
         socket.send(
           awarenessFrame(awarenessUpdate(this.options.awareness, [this.options.doc.clientID])),
         );
@@ -148,7 +161,23 @@ export class YjsWebSocketProvider {
       const decoder = decoding.createDecoder(bytes);
       while (decoding.hasContent(decoder)) {
         const messageType = decoding.readVarUint(decoder);
+        if (messageType === messageEncryptedUpdate) {
+          const envelope = decodeEncryptedWsFrame(bytes);
+          if (envelope && this.options.boardKey) {
+            const plainUpdate = await decryptBoardUpdate(
+              envelope,
+              this.options.boardKey,
+              this.options.boardId,
+            );
+            Y.applyUpdate(this.options.doc, plainUpdate, REMOTE_ORIGIN);
+          }
+          break;
+        }
         if (messageType === messageSync) {
+          if (this.options.boardKey) {
+            // Never apply plaintext sync updates onto an E2EE board.
+            break;
+          }
           const syncType = decoding.readVarUint(decoder);
           const payload = decoding.readVarUint8Array(decoder);
           if (syncType === messageYjsSyncStep1) {
@@ -179,6 +208,15 @@ export class YjsWebSocketProvider {
   private handleDocUpdate = (update: Uint8Array, origin: unknown): void => {
     if (origin === REMOTE_ORIGIN) return;
     if (!this.options.canWrite) return;
+    if (this.options.boardKey) {
+      const boardKey = this.options.boardKey;
+      void encryptBoardUpdate(this.options.boardId, update, boardKey)
+        .then((envelope) => this.send(encodeEncryptedWsFrame(envelope)))
+        .catch(() => {
+          // Do not fall back to plaintext on encryption failure
+        });
+      return;
+    }
     this.send(syncFrame(messageYjsUpdate, update));
   };
 

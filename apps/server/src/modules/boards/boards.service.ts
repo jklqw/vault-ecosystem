@@ -27,6 +27,9 @@ export interface BoardSummary {
   folderName: string | null;
   isFavorite: boolean;
   isArchived: boolean;
+  isEncrypted: boolean;
+  encryptionVersion: number | null;
+  wrappedBoardKey: string | null;
   stateVersion: number;
   role: Role;
   updatedAt: string;
@@ -61,7 +64,7 @@ export class BoardsService {
     private readonly audit: AuditService,
   ) {}
 
-  toSummary(board: Board, role: Role): BoardSummary {
+  toSummary(board: Board, role: Role, wrappedBoardKey: string | null = null): BoardSummary {
     return {
       id: board.id,
       title: board.title,
@@ -70,6 +73,9 @@ export class BoardsService {
       folderName: board.folderName,
       isFavorite: board.isFavorite,
       isArchived: board.isArchived,
+      isEncrypted: board.isEncrypted,
+      encryptionVersion: board.encryptionVersion,
+      wrappedBoardKey,
       stateVersion: board.stateVersion,
       role,
       updatedAt: board.updatedAt.toISOString(),
@@ -150,8 +156,10 @@ export class BoardsService {
 
   async create(userId: string, dto: CreateBoardDto): Promise<BoardSummary> {
     const type = dto.type ?? 'WHITEBOARD';
-    const state =
-      type === 'CODE'
+    const isEncrypted = dto.isEncrypted === true;
+    const state = isEncrypted
+      ? null
+      : type === 'CODE'
         ? buildCodeBoardState()
         : type === 'MARKDOWN'
           ? buildMarkdownBoardState()
@@ -162,15 +170,87 @@ export class BoardsService {
         type,
         ownerId: userId,
         folderName: dto.folderName?.trim() || null,
-        yjsState: new Uint8Array(state),
+        isEncrypted,
+        encryptionVersion: isEncrypted ? (dto.encryptionVersion ?? 2) : null,
+        yjsState: state ? new Uint8Array(state) : null,
       },
     });
-    return this.toSummary(board, Role.OWNER);
+    if (isEncrypted && dto.ownerWrappedBoardKey) {
+      await this.prisma.boardMember.upsert({
+        where: { boardId_userId: { boardId: board.id, userId } },
+        create: {
+          boardId: board.id,
+          userId,
+          role: Role.OWNER,
+          wrappedBoardKey: dto.ownerWrappedBoardKey,
+        },
+        update: {
+          wrappedBoardKey: dto.ownerWrappedBoardKey,
+        },
+      });
+    }
+    return this.toSummary(board, Role.OWNER, dto.ownerWrappedBoardKey ?? null);
   }
 
-  async get(boardId: string, role: Role): Promise<BoardSummary> {
+  async get(boardId: string, role: Role, userId?: string): Promise<BoardSummary> {
     const board = await this.findBoardOrThrow(boardId);
-    return this.toSummary(board, role);
+    let wrappedBoardKey: string | null = null;
+    if (board.isEncrypted && userId) {
+      const mem = await this.prisma.boardMember.findUnique({
+        where: { boardId_userId: { boardId, userId } },
+        select: { wrappedBoardKey: true },
+      });
+      wrappedBoardKey = mem?.wrappedBoardKey ?? null;
+    }
+    return this.toSummary(board, role, wrappedBoardKey);
+  }
+
+  async listEncryptedUpdates(boardId: string, afterSeq = 0) {
+    const board = await this.findBoardOrThrow(boardId);
+    if (!board.isEncrypted) return [];
+    const rows = await this.prisma.boardEncryptedUpdate.findMany({
+      where: { boardId, seq: { gt: afterSeq } },
+      orderBy: { seq: 'asc' },
+      select: { id: true, seq: true, envelopeJson: true, sizeBytes: true, createdAt: true },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      seq: r.seq,
+      envelopeJson: r.envelopeJson,
+      sizeBytes: r.sizeBytes,
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  async appendEncryptedUpdate(boardId: string, authorId: string, envelopeJson: string) {
+    const board = await this.findBoardOrThrow(boardId);
+    if (!board.isEncrypted) {
+      throw new BadRequestException('Board is not configured for E2EE');
+    }
+    const sizeBytes = Buffer.byteLength(envelopeJson, 'utf8');
+    const agg = await this.prisma.boardEncryptedUpdate.aggregate({
+      where: { boardId },
+      _max: { seq: true },
+      _sum: { sizeBytes: true },
+    });
+    const nextSeq = (agg._max.seq ?? 0) + 1;
+    const totalBytes = (agg._sum.sizeBytes ?? 0) + sizeBytes;
+    if (totalBytes > 8 * 1024 * 1024) {
+      throw new BadRequestException('Encrypted board exceeds 8 MiB limit');
+    }
+    const row = await this.prisma.boardEncryptedUpdate.create({
+      data: { boardId, seq: nextSeq, authorId, envelopeJson, sizeBytes },
+    });
+    await this.prisma.board.update({
+      where: { id: boardId },
+      data: { stateVersion: { increment: 1 }, updatedAt: new Date() },
+    });
+    return {
+      id: row.id,
+      seq: row.seq,
+      sizeBytes: row.sizeBytes,
+      createdAt: row.createdAt.toISOString(),
+    };
   }
 
   async findBoardOrThrow(boardId: string): Promise<Board> {

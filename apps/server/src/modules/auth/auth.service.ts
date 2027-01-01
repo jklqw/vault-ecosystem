@@ -265,4 +265,59 @@ export class AuthService {
       Math.ceil(ttlToMilliseconds(this.env.JWT_REFRESH_TTL) / 1000),
     );
   }
+
+  async upsertPublicKeys(
+    userId: string,
+    keys: {
+      encKeyKid: string;
+      signKeyKid: string;
+      encPublicKeyJson: string;
+      signPublicKeyJson: string;
+    },
+  ) {
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        encKeyKid: keys.encKeyKid,
+        signKeyKid: keys.signKeyKid,
+        encPublicKeyJson: keys.encPublicKeyJson,
+        signPublicKeyJson: keys.signPublicKeyJson,
+      },
+      select: {
+        id: true,
+        encKeyKid: true,
+        signKeyKid: true,
+        encPublicKeyJson: true,
+        signPublicKeyJson: true,
+      },
+    });
+    return {
+      userId: updated.id,
+      encKeyKid: updated.encKeyKid,
+      signKeyKid: updated.signKeyKid,
+      encPublicKeyJson: updated.encPublicKeyJson,
+      signPublicKeyJson: updated.signPublicKeyJson,
+    };
+  }
+
+  async getUserPublicKeys(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        encKeyKid: true,
+        signKeyKid: true,
+        encPublicKeyJson: true,
+        signPublicKeyJson: true,
+      },
+    });
+    if (!user) throw new UnauthorizedException('Unknown account');
+    return {
+      userId: user.id,
+      encKeyKid: user.encKeyKid,
+      signKeyKid: user.signKeyKid,
+      encPublicKeyJson: user.encPublicKeyJson,
+      signPublicKeyJson: user.signPublicKeyJson,
+    };
+  }
 }

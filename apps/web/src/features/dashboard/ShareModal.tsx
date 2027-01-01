@@ -130,7 +130,7 @@ export function ShareModal({ board, open, onClose, onChanged }: ShareModalProps)
   }
 
   async function copyLink(watch = false): Promise<void> {
-    if (!link) return;
+    if (!link?.url) return;
     try {
       const url = new URL(link.url, window.location.origin);
       if (watch) url.searchParams.set('watch', '1');
@@ -281,22 +281,39 @@ export function ShareModal({ board, open, onClose, onChanged }: ShareModalProps)
               />
               {link ? (
                 <>
-                  <input
-                    className="sb-input sb-mono min-w-0 flex-1 text-[11px]"
-                    readOnly
-                    value={link ? new URL(link.url, window.location.origin).toString() : ''}
-                    aria-label="Invite link"
-                  />
-                  <Button size="sm" onClick={() => void copyLink()} aria-label="Copy invite link">
-                    <Copy size={14} /> Copy
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() => void copyLink(true)}
-                    aria-label="Copy watch link"
-                  >
-                    Watch link
-                  </Button>
+                  {link.url ? (
+                    <>
+                      <input
+                        className="sb-input sb-mono min-w-0 flex-1 text-[11px]"
+                        readOnly
+                        value={new URL(link.url, window.location.origin).toString()}
+                        aria-label="Invite link"
+                      />
+                      <Button
+                        size="sm"
+                        onClick={() => void copyLink()}
+                        aria-label="Copy invite link"
+                      >
+                        <Copy size={14} /> Copy
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => void copyLink(true)}
+                        aria-label="Copy watch link"
+                      >
+                        Watch link
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="sb-hint flex-1">
+                        Link active (hashed on server). Rotate to generate a new shareable URL.
+                      </span>
+                      <Button size="sm" onClick={() => void createLink(link.role)}>
+                        Rotate link
+                      </Button>
+                    </>
+                  )}
                   <Button size="sm" variant="danger" onClick={() => void disableLink()}>
                     Disable
                   </Button>

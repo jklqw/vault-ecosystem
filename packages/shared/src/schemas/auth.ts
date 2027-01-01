@@ -21,7 +21,15 @@ export type LoginInput = z.infer<typeof LoginSchema>;
 
 export interface AccessTokenPayload {
   sub: string;
+  email: string;
   username: string;
-  displayName: string;
-  avatarColor: string;
+  fam: string;
+}
+
+export interface UserPublicKeysDto {
+  userId: string;
+  encKeyKid: string | null;
+  signKeyKid: string | null;
+  encPublicKeyJson: string | null;
+  signPublicKeyJson: string | null;
 }

@@ -54,6 +54,9 @@ export interface BoardSummary {
   folderName: string | null;
   isFavorite: boolean;
   isArchived: boolean;
+  isEncrypted?: boolean;
+  encryptionVersion?: number | null;
+  wrappedBoardKey?: string | null;
   stateVersion: number;
   role: Role;
   updatedAt: string;

@@ -23,6 +23,7 @@ import {
   BoardQueryDto,
   CreateBoardDto,
   CreateCommentDto,
+  CreateEncryptedUpdateDto,
   CreateSnapshotDto,
   ResolveCommentDto,
   UpdateBoardDto,
@@ -46,7 +47,23 @@ export class BoardsController {
   @RequireBoardRole(Role.VIEWER)
   get(@Param('id') boardId: string, @Req() req: Request) {
     const role = getBoardContext(req)?.role ?? Role.VIEWER;
-    return this.boards.get(boardId, role);
+    return this.boards.get(boardId, role, requireUser(req).id);
+  }
+
+  @Get(':id/encrypted-updates')
+  @RequireBoardRole(Role.VIEWER)
+  encryptedUpdates(@Param('id') boardId: string, @Query('afterSeq') afterSeq?: string) {
+    return this.boards.listEncryptedUpdates(boardId, Number(afterSeq ?? 0) || 0);
+  }
+
+  @Post(':id/encrypted-updates')
+  @RequireBoardRole(Role.EDITOR)
+  appendEncryptedUpdate(
+    @Param('id') boardId: string,
+    @Body() dto: CreateEncryptedUpdateDto,
+    @Req() req: Request,
+  ) {
+    return this.boards.appendEncryptedUpdate(boardId, requireUser(req).id, dto.envelopeJson);
   }
 
   @Post()

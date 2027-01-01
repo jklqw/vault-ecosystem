@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { RateLimit } from '../../common/decorators/rate-limit.decorator';
 import { CsrfGuard } from '../../common/guards/csrf.guard';
@@ -54,5 +54,27 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   me(@Req() req: Request) {
     return toPublicUser(requireUser(req));
+  }
+
+  /** Publish the authenticated user's PQC public keys (never private keys). */
+  @Put('keys')
+  @UseGuards(JwtAuthGuard)
+  upsertPublicKeys(
+    @Req() req: Request,
+    @Body()
+    body: {
+      encKeyKid: string;
+      signKeyKid: string;
+      encPublicKeyJson: string;
+      signPublicKeyJson: string;
+    },
+  ) {
+    return this.auth.upsertPublicKeys(requireUser(req).id, body);
+  }
+
+  @Get('users/:userId/keys')
+  @UseGuards(JwtAuthGuard)
+  getUserPublicKeys(@Param('userId') userId: string) {
+    return this.auth.getUserPublicKeys(userId);
   }
 }

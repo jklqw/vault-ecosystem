@@ -41,7 +41,9 @@ export interface MemberDto {
 }
 
 export interface ShareLinkDto {
-  url: string;
+  url: string | null;
+  configured?: boolean;
+  token?: string;
   role: Exclude<Role, 'OWNER'>;
 }
 
@@ -66,14 +68,26 @@ export const boardsApi = {
     type: BoardType;
     template: BoardTemplate;
     folderName?: string | null;
+    isEncrypted?: boolean;
+    encryptionVersion?: number;
+    ownerWrappedBoardKey?: string;
   }): Promise<BoardSummary> {
     return apiFetch<BoardSummary>('/boards', {
       method: 'POST',
       body: {
         title: input.title,
         type: input.type,
-        template: input.type === 'WHITEBOARD' ? input.template : 'blank',
+        template: input.type === 'WHITEBOARD' && !input.isEncrypted ? input.template : 'blank',
         ...(input.folderName ? { folderName: input.folderName } : {}),
+        ...(input.isEncrypted
+          ? {
+              isEncrypted: true,
+              encryptionVersion: input.encryptionVersion ?? 2,
+              ...(input.ownerWrappedBoardKey
+                ? { ownerWrappedBoardKey: input.ownerWrappedBoardKey }
+                : {}),
+            }
+          : {}),
       },
     });
   },
@@ -199,10 +213,11 @@ export const boardsApi = {
     return apiFetch<void>(`/boards/${encodeURIComponent(id)}/share-link`, { method: 'DELETE' });
   },
 
-  upload(id: string, file: File): Promise<UploadResult> {
+  upload(id: string, file: File, options: { encrypted?: boolean } = {}): Promise<UploadResult> {
     const form = new FormData();
     form.append('file', file);
-    return apiFetch<UploadResult>(`/boards/${encodeURIComponent(id)}/uploads`, {
+    const qs = options.encrypted ? '?encrypted=1' : '';
+    return apiFetch<UploadResult>(`/boards/${encodeURIComponent(id)}/uploads${qs}`, {
       method: 'POST',
       body: form,
     });

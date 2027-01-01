@@ -5,3 +5,5 @@ export * from './schemas/auth.js';
 export * from './schemas/board.js';
 export * from './geometry/bounds.js';
 export * from './geometry/connectors.js';
+export * from './crypto/e2ee.js';
+export * from './sync/driveBridge.js';

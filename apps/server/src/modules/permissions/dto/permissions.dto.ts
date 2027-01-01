@@ -15,6 +15,11 @@ export class InviteMemberDto {
 
   @IsEnum(Role, { message: 'role must be a valid board role' })
   role!: Role;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(16_384)
+  wrappedBoardKey?: string;
 }
 
 export class UpdateMemberRoleDto {

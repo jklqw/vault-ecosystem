@@ -1,13 +1,21 @@
 import * as decoding from 'lib0/decoding';
 import { Role, canWriteBoard } from '../../common/constants/roles';
-import { MSG_AWARENESS, MSG_SYNC, SYNC_STEP1, SYNC_STEP2, SYNC_UPDATE } from './yjs-protocol';
+import {
+  MSG_AWARENESS,
+  MSG_ENCRYPTED_UPDATE,
+  MSG_SYNC,
+  SYNC_STEP1,
+  SYNC_STEP2,
+  SYNC_UPDATE,
+} from './yjs-protocol';
 
-export type YjsMessageKind = 'sync-step1' | 'sync-step2' | 'sync-update' | 'awareness' | 'unknown';
+export type YjsMessageKind =
+  'sync-step1' | 'sync-step2' | 'sync-update' | 'awareness' | 'encrypted-update' | 'unknown';
 
 export interface ClassifiedYjsMessage {
   opcode: number;
   kind: YjsMessageKind;
-  /** True for syncStep2 / update frames that mutate the Y.Doc. */
+  /** True for syncStep2 / update / encrypted-update frames that mutate durable state. */
   isWrite: boolean;
   update: Uint8Array | null;
 }
@@ -44,6 +52,11 @@ export function classifyYjsMessage(data: Uint8Array): ClassifiedYjsMessage | nul
     if (opcode === MSG_AWARENESS) {
       const update = decoding.readVarUint8Array(decoder);
       return { opcode, kind: 'awareness', isWrite: false, update };
+    }
+
+    if (opcode === MSG_ENCRYPTED_UPDATE) {
+      const envelopeBytes = decoding.readVarUint8Array(decoder);
+      return { opcode, kind: 'encrypted-update', isWrite: true, update: envelopeBytes };
     }
 
     return { opcode, kind: 'unknown', isWrite: true, update: null };
