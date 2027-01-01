@@ -178,3 +178,46 @@ async def test_cross_owner_zero_dedupe_isolation(client, monkeypatch):
         "bytes": len(data_a) + len(data_b),
         "count": 2,
     }
+
+
+async def test_put_blob_x_ciphertext_sha256_header_contract(client, monkeypatch):
+    monkeypatch.setattr(settings, "DRIVE_SANDBOX_SERVICE_TOKEN", TOKEN)
+    body = b"strata-keyed-hmac-convergent-ciphertext"
+    body_sha = hashlib.sha256(body).hexdigest()
+    hmac_blob_id = hashlib.sha256(b"keyed-hmac-id:" + body).hexdigest()
+    assert hmac_blob_id != body_sha
+
+    # Absent header with non-content-addressed ID falls back to sha256(body)==blob_id -> 422.
+    no_hdr = await client.put(
+        f"/v1/blobs/{hmac_blob_id}",
+        headers=_hdrs("owner-c"),
+        content=body,
+    )
+    assert no_hdr.status_code == 422
+    assert no_hdr.json()["code"] == "hash_mismatch"
+
+    # Mismatched X-Ciphertext-SHA256 header -> 422.
+    bad_hdr = await client.put(
+        f"/v1/blobs/{hmac_blob_id}",
+        headers={**_hdrs("owner-c"), "X-Ciphertext-SHA256": "0" * 64},
+        content=body,
+    )
+    assert bad_hdr.status_code == 422
+    assert bad_hdr.json()["code"] == "hash_mismatch"
+
+    # Matching X-Ciphertext-SHA256 allows keyed HMAC IDs (strata STRB v2/v3).
+    ok_hdr = await client.put(
+        f"/v1/blobs/{hmac_blob_id}",
+        headers={**_hdrs("owner-c"), "X-Ciphertext-SHA256": body_sha},
+        content=body,
+    )
+    assert ok_hdr.status_code == 201
+    assert (await client.get(f"/v1/blobs/{hmac_blob_id}", headers=_hdrs("owner-c"))).content == body
+
+    # Absent header with sha256(body)==blob_id continues to succeed.
+    ok_fallback = await client.put(
+        f"/v1/blobs/{body_sha}",
+        headers=_hdrs("owner-c"),
+        content=body,
+    )
+    assert ok_fallback.status_code == 201

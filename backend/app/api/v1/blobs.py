@@ -269,7 +269,15 @@ async def put_blob(
                 digest.update(chunk)
                 await handle.write(chunk)
 
-        if not hmac.compare_digest(digest.hexdigest(), blob_id):
+        declared_sha = (request.headers.get("x-ciphertext-sha256") or "").strip().lower()
+        if declared_sha:
+            if len(declared_sha) != 64 or not hmac.compare_digest(digest.hexdigest(), declared_sha):
+                return _error(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    "hash_mismatch",
+                    "Blob body SHA-256 does not match X-Ciphertext-SHA256 header",
+                )
+        elif not hmac.compare_digest(digest.hexdigest(), blob_id):
             return _error(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "hash_mismatch",

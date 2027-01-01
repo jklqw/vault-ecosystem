@@ -71,6 +71,17 @@ export function Sidebar({ onUpload }: SidebarProps) {
           <FolderClosed size={16} /> My Drive
         </NavLink>
         <NavLink
+          to="/vault"
+          className={({ isActive }) =>
+            clsx(
+              'flex h-9 items-center gap-2.5 rounded-md px-3 text-[12.5px] font-medium transition-colors',
+              isActive ? 'bg-brand-50 text-brand-700' : 'text-ink-secondary hover:bg-canvas hover:text-ink-primary',
+            )
+          }
+        >
+          <FolderLock size={16} /> Encrypted Vault
+        </NavLink>
+        <NavLink
           to="/sandboxes"
           className={({ isActive }) =>
             clsx(
