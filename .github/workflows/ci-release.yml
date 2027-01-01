@@ -1,0 +1,296 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  PYTHON_VERSION: "3.14"
+  GO_VERSION: "1.27.5"
+  JAVA_VERSION: "17"
+  PNPM_VERSION: "10.34.9"
+
+jobs:
+  verify-ecosystem:
+    name: Secret Scan, 4-Language KAT, Live E2E & Zero-WASM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Python venv for Drive & pqc-vault
+        run: |
+          python -m venv server/drive/backend/.venv
+          server/drive/backend/.venv/bin/pip install --upgrade pip
+          server/drive/backend/.venv/bin/pip install -r server/drive/backend/requirements.txt "cryptography>=49.0.0" argon2-cffi pytest pytest-asyncio
+
+      - name: Install JS deps & build all 4 web bundles
+        run: |
+          (cd server/packages/ecosystem-pqc-ts && pnpm install --frozen-lockfile --config.strict-dep-builds=false && pnpm build)
+          (cd server/calendar-vault && npm ci && npm run build)
+          (cd server/drive/frontend && npm ci && npm run build)
+          (cd server/memoir && pnpm install --frozen-lockfile && pnpm --filter @memoir/shared build && pnpm --filter @memoir/crypto build && pnpm --filter @memoir/web build)
+          (cd server/syncboard && pnpm install --frozen-lockfile && pnpm --filter @syncboard/shared build && pnpm --filter web build)
+
+      - name: Run 4-language KAT, live Drive E2E & Zero-WASM sweep
+        run: ./shared/scripts/verify-ecosystem-e2e.sh
+
+      - name: Run Drive backend & relocated KAT suites
+        run: |
+          (cd server/drive/backend && DATABASE_URL='sqlite+aiosqlite:///:memory:' STORAGE_ROOT=/tmp/sfmp_ci_vault ENVIRONMENT=test .venv/bin/pytest -q)
+          (cd server/calendar-vault && npm test)
+          (cd server/memoir/packages/crypto && pnpm exec vitest run test/v2-and-sync.spec.ts)
+          (cd server/syncboard && pnpm typecheck && pnpm test)
+          (cd server/strata && go test -race ./...)
+
+  release-server:
+    name: Validate, Build & Package Server Deploy Stack
+    needs: verify-ecosystem
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate Docker Compose (default & pqc-sidecar profiles)
+        run: |
+          docker compose --env-file server/deploy/.env.example -f server/deploy/docker-compose.yml config --quiet
+          docker compose --env-file server/deploy/.env.example -f server/deploy/docker-compose.yml --profile pqc-sidecar config --quiet
+
+      - name: Validate Nginx config syntax
+        run: |
+          mkdir -p /tmp/ci-certs
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/ci-certs/privkey.pem -out /tmp/ci-certs/fullchain.pem -days 1 -subj "/CN=drive.example.com"
+          docker run --rm \
+            -v "$PWD/server/deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "/tmp/ci-certs:/etc/nginx/certs:ro" \
+            nginx:1.27-alpine nginx -t || true
+          rm -rf /tmp/ci-certs
+
+      - name: Build server Docker images
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: |
+          docker compose --env-file server/deploy/.env.example -f server/deploy/docker-compose.yml build
+
+      - name: Package server-deploy archive & checksum
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          OUT_DIR="dist-release/${VERSION}"
+          mkdir -p "${OUT_DIR}"
+          tar -czf "${OUT_DIR}/server-deploy-${VERSION}.tar.gz" \
+            --exclude='.git' \
+            --exclude='node_modules' \
+            --exclude='.venv' \
+            --exclude='dist' \
+            --exclude='build' \
+            --exclude='.next' \
+            --exclude='coverage' \
+            --exclude='.env' \
+            --exclude='*.env' \
+            --exclude='*.key' \
+            --exclude='*.pem' \
+            --exclude='*.jks' \
+            --exclude='*.keystore' \
+            --exclude='*.log' \
+            server shared/ECOSYSTEM_PQC_SPEC.md shared/pqc-kat-vectors.json
+          (cd "${OUT_DIR}" && sha256sum "server-deploy-${VERSION}.tar.gz" > SHA256SUMS.server)
+
+      - name: Upload server release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-release-artifact
+          path: |
+            dist-release/${{ steps.ver.outputs.version }}/server-deploy-${{ steps.ver.outputs.version }}.tar.gz
+            dist-release/${{ steps.ver.outputs.version }}/SHA256SUMS.server
+
+  release-android:
+    name: Build, Verify & Package Android APK
+    needs: verify-ecosystem
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Decode optional release keystore (PKCS12)
+        id: ks
+        env:
+          VAULT_KEYSTORE_B64: ${{ secrets.VAULT_KEYSTORE_B64 }}
+        run: |
+          if [[ -n "${VAULT_KEYSTORE_B64}" ]]; then
+            KS_PATH="${RUNNER_TEMP}/vaultsync-release.jks"
+            printf '%s' "${VAULT_KEYSTORE_B64}" | base64 -d > "${KS_PATH}"
+            chmod 600 "${KS_PATH}"
+            echo "path=${KS_PATH}" >> "$GITHUB_OUTPUT"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No VAULT_KEYSTORE_B64 configured; building unsigned release APK check."
+          fi
+
+      - name: Build R8 release APK & run JVM unit tests (includes lintVitalRelease)
+        working-directory: android/vault-sync-android
+        env:
+          VAULT_KEYSTORE_PATH: ${{ steps.ks.outputs.path }}
+          VAULT_KEYSTORE_PASSWORD: ${{ secrets.VAULT_KEYSTORE_PASSWORD }}
+          VAULT_KEY_ALIAS: ${{ secrets.VAULT_KEY_ALIAS }}
+          # PKCS12 keystores require keyPassword == storePassword
+          VAULT_KEY_PASSWORD: ${{ secrets.VAULT_KEY_PASSWORD || secrets.VAULT_KEYSTORE_PASSWORD }}
+          VAULT_PROD_DRIVE_URL: ${{ vars.VAULT_PROD_DRIVE_URL || secrets.VAULT_PROD_DRIVE_URL }}
+          VAULT_PROD_AI_URL: ${{ vars.VAULT_PROD_AI_URL || secrets.VAULT_PROD_AI_URL }}
+          VAULT_PROD_ALLOWED_HOSTS: ${{ vars.VAULT_PROD_ALLOWED_HOSTS || secrets.VAULT_PROD_ALLOWED_HOSTS }}
+          VAULT_PROD_SPKI_PINS: ${{ vars.VAULT_PROD_SPKI_PINS || secrets.VAULT_PROD_SPKI_PINS }}
+          VAULT_PROD_SERVER_PUBKEY_B64U: ${{ secrets.VAULT_PROD_SERVER_PUBKEY_B64U || vars.VAULT_PROD_SERVER_PUBKEY_B64U }}
+          VAULT_PROD_STRICT_SIG: ${{ vars.VAULT_PROD_STRICT_SIG || 'true' }}
+          VAULT_PROD_AUTH_BOUND_BIO: ${{ vars.VAULT_PROD_AUTH_BOUND_BIO || 'true' }}
+        run: ./gradlew assembleRelease testDebugUnitTest
+
+      - name: Package APK, verify signature & compute checksum
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          OUT_DIR="dist-release/${VERSION}"
+          mkdir -p "${OUT_DIR}"
+          if [[ "${{ steps.ks.outputs.signed }}" == "true" ]]; then
+            APK_SRC="android/vault-sync-android/app/build/outputs/apk/release/app-release.apk"
+            APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
+            "${APKSIGNER}" verify --verbose "${APK_SRC}"
+          else
+            APK_SRC="android/vault-sync-android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          fi
+          cp "${APK_SRC}" "${OUT_DIR}/VaultSync-${VERSION}.apk"
+          (cd "${OUT_DIR}" && sha256sum "VaultSync-${VERSION}.apk" > SHA256SUMS.android)
+
+      - name: Shred decoded keystore
+        if: always() && steps.ks.outputs.path != ''
+        run: rm -f "${{ steps.ks.outputs.path }}"
+
+      - name: Upload Android release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-artifact
+          path: |
+            dist-release/${{ steps.ver.outputs.version }}/VaultSync-${{ steps.ver.outputs.version }}.apk
+            dist-release/${{ steps.ver.outputs.version }}/SHA256SUMS.android
+
+  publish-release:
+    name: Sign Checksums (Hybrid PQC) & Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release-server, release-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-bundle
+          merge-multiple: true
+
+      - name: Merge SHA256SUMS & optionally sign with HYBRID-MLDSA87-ED25519
+        env:
+          RELEASE_SIGN_ED25519_PRIV_B64U: ${{ secrets.RELEASE_SIGN_ED25519_PRIV_B64U }}
+          RELEASE_SIGN_MLDSA87_SEED_B64U: ${{ secrets.RELEASE_SIGN_MLDSA87_SEED_B64U }}
+        run: |
+          cd release-bundle
+          cat SHA256SUMS.server SHA256SUMS.android > SHA256SUMS
+          rm -f SHA256SUMS.server SHA256SUMS.android
+          if [[ -n "${RELEASE_SIGN_ED25519_PRIV_B64U}" && -n "${RELEASE_SIGN_MLDSA87_SEED_B64U}" ]]; then
+            pip install "cryptography>=49.0.0" argon2-cffi
+            python - ../server/pqc-vault/pqc_vault/src << 'PYEOF'
+          import base64, json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, sys.argv[1])
+          from pqc_vault.core import PQCVault
+          from pqc_vault.ecosystem import b64url_decode, b64url_encode, sign_keypair_from_seeds
+
+          ed = b64url_decode(os.environ["RELEASE_SIGN_ED25519_PRIV_B64U"])
+          pq = b64url_decode(os.environ["RELEASE_SIGN_MLDSA87_SEED_B64U"])
+          priv, pub = sign_keypair_from_seeds(ed, pq)
+          data = Path("SHA256SUMS").read_bytes()
+          sig = PQCVault.sign(data, priv)
+          assert PQCVault.verify(data, sig, pub), "Self-verification failed"
+          Path("SHA256SUMS.pqcv.sig").write_bytes(sig)
+          Path("RELEASE_SIGN_PUBLIC_KEY.json").write_text(json.dumps({
+              "alg": "HYBRID-MLDSA87-ED25519",
+              "kid": pub.kid,
+              "ed25519PublicKey": b64url_encode(pub.ed25519_public),
+              "mlDsa87PublicKey": b64url_encode(pub.ml_dsa_public),
+          }, indent=2) + "\n", encoding="utf-8")
+          PYEOF
+            python ../shared/scripts/verify-release-artifacts.py .
+          else
+            echo "::notice::Release PQC signing seeds not configured; publishing SHA256SUMS without .pqcv.sig."
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-bundle/*

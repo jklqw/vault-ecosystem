@@ -32,7 +32,8 @@
   - Verification: `bash -n` on both `android/scripts/*.sh` OK; `extract-spki-pin.sh --cert` verified 44-char Base64 SHA-256 SPKI pin; ephemeral RSA-4096 PKCS12 keystore + real `init-production-secrets.sh` `PUBLIC_KEY_BUNDLE_JSON` → `./gradlew assembleRelease testDebugUnitTest --offline -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease` **`BUILD SUCCESSFUL`**; signed R8 APK **`4.3M` (`4,438,647` B vs `21M` debug)**; `apksigner verify` → **`Verifies (v2 scheme: true, 1 signer)`**; R8 kept all BouncyCastle PQC + `HybridPqCryptoEngine` + `SyncWorker` classes intact; JVM unit tests **`40/40` passed** (`CoreCodecsTest`: 31, `PqcKatTest`: 6, `ReleaseConfigResolverTest`: 3); all `/tmp` test files deleted.
   - Notes: Real bug caught & fixed during Gate 10 — PKCS12 keystores require `keyPassword == storePassword`; `generate-release-keystore.sh` now enforces this with a warning if overridden. Offline lintVital task (`lint-gradle:32.5.3`) is uncached locally; online CI runs full lintVital normally.
 
-- [ ] **Phase 11** — Unified CI/CD, Release Packaging Script, Security Scan & `v1.0.0` Readiness
-  - Commit SHA: _pending_
-  - Verification: _pending_
-  - Notes: _none yet_
+- [x] **Phase 11** — Unified CI/CD, Release Packaging Script, Security Scan & `v1.0.0` Readiness
+  - Status: `[x] COMPLETED` — **ALL RELEASE PHASES (8–11) COMPLETE; READY FOR `v1.0.0` TAG**
+  - Commit SHA: _see `git log -1` (`feat(release): add CI/CD workflow, dual-artifact packager, verifier, gitleaks config, and README`)_
+  - Verification: `ci-release.yml` YAML validated (`['verify-ecosystem', 'release-server', 'release-android', 'publish-release']`); `package-release.sh v1.0.0-rc1 --offline` dry-run produced all 5 artifacts (`server-deploy-v1.0.0-rc1.tar.gz` `2.9M`, signed R8 `VaultSync-v1.0.0-rc1.apk` `4.3M`, `SHA256SUMS`, `SHA256SUMS.pqcv.sig` `4700B`, `RELEASE_SIGN_PUBLIC_KEY.json`); tarball clean; `verify-release-artifacts.py` PASS + tamper rejection PASS; `gitleaks git --config .gitleaks.toml` scanned 480 commits → **`no leaks found`** (29 raw hits audited as synthetic KAT/test/vendor fixtures); final `./shared/scripts/verify-ecosystem-e2e.sh` → **exit `0`** (4-language KATs + live Drive E2E + `34/34` hybrid sigs + **`0` `.wasm` files** across all 4 web bundles).
+  - Notes: Ready for `git tag -a v1.0.0 -m "Release v1.0.0"`. All temp files and `dist-release/v1.0.0-rc1` deleted.
