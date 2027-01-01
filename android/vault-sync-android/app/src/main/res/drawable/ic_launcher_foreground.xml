@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Shield outer contour -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#4F8CFF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,24 L76,32 L76,53 C76,67 66,77.5 54,83 C42,77.5 32,67 32,53 L32,32 Z" />
+    <!-- Lock shackle -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M46,50 L46,44 C46,39.5 49.6,36 54,36 C58.4,36 62,39.5 62,44 L62,50" />
+    <!-- Lock body -->
+    <path
+        android:fillColor="#4F8CFF"
+        android:pathData="M43,50 L65,50 C66.7,50 68,51.3 68,53 L68,65 C68,66.7 66.7,68 65,68 L43,68 C41.3,68 40,66.7 40,65 L40,53 C40,51.3 41.3,50 43,50 Z" />
+    <!-- Keyhole -->
+    <path
+        android:fillColor="#0A0D14"
+        android:pathData="M54,55.5 A2.6,2.6 0 1,0 54,60.7 A2.6,2.6 0 1,0 54,55.5 Z M52.7,59.5 L55.3,59.5 L55.3,64 L52.7,64 Z" />
+</vector>
