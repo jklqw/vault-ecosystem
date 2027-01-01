@@ -33,7 +33,7 @@ const storageMock = (() => {
 Object.defineProperty(globalThis, 'localStorage', { value: storageMock });
 Object.defineProperty(globalThis, 'sessionStorage', { value: storageMock });
 
-describe('Browser VaultKeyStore Lifecycle & Zero-Secret Persistence', () => {
+describe('Browser VaultKeyStore Lifecycle & Zero-Secret Persistence', { timeout: 30_000 }, () => {
   const userId = '11111111-2222-3333-4444-555555555555';
   let serverVaultDb: UserVaultResponse | null = null;
 

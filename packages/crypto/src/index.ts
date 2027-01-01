@@ -22,3 +22,6 @@ export * from './envelope.js';
 
 // Attachment Cryptography
 export * from './attachment.js';
+
+// Unified Hybrid PQC v2 & Drive mem/ Sync Bridge (Zero WASM)
+export * from './v2.js';

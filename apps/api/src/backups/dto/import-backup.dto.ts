@@ -110,6 +110,7 @@ export class ImportBackupDto {
     encryptedMetadata: string;
     metaNonce: string;
     fileNonce: string;
+    encryptedDataBase64?: string;
     createdAt: string;
     updatedAt: string;
   }>;

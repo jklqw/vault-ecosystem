@@ -4,16 +4,21 @@ import {
   type ExecutionContext,
   Inject,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { RedisService } from '../../redis/redis.service.js';
 
 export const SESSION_COOKIE_NAME = 'memoir_session';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(RedisService) private readonly redis?: RedisService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
@@ -29,6 +34,19 @@ export class AuthGuard implements CanActivate {
     }
 
     const tokenHash = crypto.createHash('sha256').update(rawToken.trim()).digest('hex');
+
+    // Enforce immediate Redis denylist revocation check (fail-safe to DB if Redis is unavailable)
+    if (this.redis) {
+      try {
+        const revoked = await this.redis.get(`session:revoked:${tokenHash}`);
+        if (revoked !== null) {
+          throw new UnauthorizedException('Session has been revoked.');
+        }
+      } catch (err) {
+        if (err instanceof UnauthorizedException) throw err;
+        // Redis transient failure: fall through to authoritative PostgreSQL session check
+      }
+    }
 
     const session = await this.prisma.session.findUnique({
       where: { tokenHash },

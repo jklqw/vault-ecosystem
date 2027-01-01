@@ -81,6 +81,10 @@ export async function decryptMemory(
     mood: payload.mood ?? null,
     tags: Array.isArray(payload.tags) ? payload.tags : [],
     customMeta: payload.customMeta,
+    dayKey: payload.dayKey ?? item.entryDate.slice(0, 10),
+    attachmentIds: payload.attachmentIds ?? [],
+    rev: payload.rev ?? 1,
+    deviceId: payload.deviceId ?? 'memoir_web',
     schemaVersion: payload.schemaVersion ?? 1,
     isLockedTimeCapsule: false,
   };

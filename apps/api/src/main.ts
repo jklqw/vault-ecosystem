@@ -1,6 +1,7 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import express from 'express';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
@@ -10,7 +11,11 @@ import { setupSecurityMiddleware } from './common/security/security-headers.js';
 import { AppConfigService } from './config/config.service.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, { bufferLogs: true, bodyParser: false });
+
+  // Raise body limit to 16 MB so base64url-encoded encrypted attachments do not fail at 100 KB
+  app.use(express.json({ limit: '16mb' }));
+  app.use(express.urlencoded({ limit: '16mb', extended: true }));
 
   const config = app.get(AppConfigService);
   const logger = app.get(Logger);

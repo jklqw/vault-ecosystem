@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { StorageService } from '../storage/storage.service.js';
 import type { MemoirEncryptedBackup, BackupHistoryItem, BackupRestoreResult } from '@memoir/shared';
 import type { ImportBackupDto } from './dto/import-backup.dto.js';
 
@@ -8,7 +9,10 @@ import type { ImportBackupDto } from './dto/import-backup.dto.js';
 export class BackupsService {
   private readonly logger = new Logger(BackupsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(StorageService) private readonly storage?: StorageService,
+  ) {}
 
   /**
    * Generates a zero-knowledge encrypted backup archive with SHA-256 integrity manifest
@@ -47,20 +51,36 @@ export class BackupsService {
       updatedAt: m.updatedAt.toISOString(),
     }));
 
-    const formattedAttachments = attachments.map((a) => ({
-      id: a.id,
-      memoryId: a.memoryId,
-      isVaultItem: a.isVaultItem,
-      storageKey: a.storageKey,
-      byteSize: a.byteSize,
-      wrappedFileKey: a.wrappedFileKey,
-      fileKeyNonce: a.fileKeyNonce,
-      encryptedMetadata: a.encryptedMetadata,
-      metaNonce: a.metaNonce,
-      fileNonce: a.fileNonce,
-      createdAt: a.createdAt.toISOString(),
-      updatedAt: a.updatedAt.toISOString(),
-    }));
+    const formattedAttachments = await Promise.all(
+      attachments.map(async (a) => {
+        let encryptedDataBase64: string | undefined;
+        if (this.storage) {
+          try {
+            const blob = await this.storage.getFile(a.storageKey);
+            encryptedDataBase64 = blob.toString('base64');
+          } catch (err) {
+            this.logger.warn(
+              `Skipping missing/unreadable attachment blob for storageKey ${a.storageKey}: ${(err as Error).message}`,
+            );
+          }
+        }
+        return {
+          id: a.id,
+          memoryId: a.memoryId,
+          isVaultItem: a.isVaultItem,
+          storageKey: a.storageKey,
+          byteSize: a.byteSize,
+          wrappedFileKey: a.wrappedFileKey,
+          fileKeyNonce: a.fileKeyNonce,
+          encryptedMetadata: a.encryptedMetadata,
+          metaNonce: a.metaNonce,
+          fileNonce: a.fileNonce,
+          ...(encryptedDataBase64 !== undefined ? { encryptedDataBase64 } : {}),
+          createdAt: a.createdAt.toISOString(),
+          updatedAt: a.updatedAt.toISOString(),
+        };
+      }),
+    );
 
     const dataPayloadString = JSON.stringify({
       vault: {
@@ -280,15 +300,24 @@ export class BackupsService {
           skippedAttachmentsCount++;
           continue;
         } else {
-          // Belongs to another user: generate fresh ID and storageKey for safe isolation
+          // Belongs to another user: generate fresh ID and `.enc` storageKey for safe isolation
+          const targetStorageKey = this.storage
+            ? this.storage.generateStorageKey()
+            : `${crypto.randomUUID()}.enc`;
+          let byteSize = att.byteSize;
+          if (this.storage && att.encryptedDataBase64) {
+            const buf = Buffer.from(att.encryptedDataBase64, 'base64');
+            await this.storage.saveFile(targetStorageKey, buf);
+            byteSize = buf.length;
+          }
           await this.prisma.attachment.create({
             data: {
               id: crypto.randomUUID(),
               userId,
               memoryId: validMemoryId,
               isVaultItem: att.isVaultItem ?? false,
-              storageKey: crypto.randomUUID(),
-              byteSize: att.byteSize,
+              storageKey: targetStorageKey,
+              byteSize,
               wrappedFileKey: att.wrappedFileKey,
               fileKeyNonce: att.fileKeyNonce,
               encryptedMetadata: att.encryptedMetadata,
@@ -302,6 +331,17 @@ export class BackupsService {
         const existingKey = await this.prisma.attachment.findUnique({
           where: { storageKey: att.storageKey },
         });
+        const targetStorageKey = existingKey
+          ? this.storage
+            ? this.storage.generateStorageKey()
+            : `${crypto.randomUUID()}.enc`
+          : att.storageKey;
+        let byteSize = att.byteSize;
+        if (this.storage && att.encryptedDataBase64) {
+          const buf = Buffer.from(att.encryptedDataBase64, 'base64');
+          await this.storage.saveFile(targetStorageKey, buf);
+          byteSize = buf.length;
+        }
 
         await this.prisma.attachment.create({
           data: {
@@ -309,8 +349,8 @@ export class BackupsService {
             userId,
             memoryId: validMemoryId,
             isVaultItem: att.isVaultItem ?? false,
-            storageKey: existingKey ? crypto.randomUUID() : att.storageKey,
-            byteSize: att.byteSize,
+            storageKey: targetStorageKey,
+            byteSize,
             wrappedFileKey: att.wrappedFileKey,
             fileKeyNonce: att.fileKeyNonce,
             encryptedMetadata: att.encryptedMetadata,

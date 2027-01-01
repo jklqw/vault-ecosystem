@@ -17,7 +17,7 @@ COPY apps/api/package.json ./apps/api/
 RUN pnpm install --frozen-lockfile
 
 # Copy tsconfig and sources
-COPY tsconfig.json ./
+COPY tsconfig.base.json ./
 COPY packages/shared ./packages/shared
 COPY packages/crypto ./packages/crypto
 COPY apps/api ./apps/api

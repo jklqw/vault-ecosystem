@@ -1,4 +1,4 @@
-import { argon2id } from 'hash-wasm';
+import { argon2id } from '@noble/hashes/argon2';
 import { toBufferSource, utf8ToBytes, zeroize } from './encoding.util.js';
 import {
   ARGON2_DEFAULT_ITERATIONS,
@@ -10,7 +10,9 @@ import {
 
 /**
  * Derives a 256-bit AES-GCM Key Encryption Key (PassphraseKEK) from the user's
- * Vault Passphrase using Argon2id and HKDF-SHA256 domain separation.
+ * Vault Passphrase using pure-TS Argon2id (`@noble/hashes/argon2`, zero WASM so
+ * strict `script-src 'self'` CSPs never break; supports both 16B v1 and 32B v2 salts)
+ * and HKDF-SHA256 domain separation.
  */
 export async function derivePassphraseKek(
   passphrase: string,
@@ -19,15 +21,12 @@ export async function derivePassphraseKek(
   iterations = ARGON2_DEFAULT_ITERATIONS,
   parallelism = ARGON2_DEFAULT_PARALLELISM,
 ): Promise<CryptoKey> {
-  // Step 1: Memory-hard Argon2id key derivation via WebAssembly
-  const masterSecretBytes = await argon2id({
-    password: passphrase,
-    salt,
-    memorySize: memoryCost,
-    iterations,
-    parallelism,
-    hashLength: 32,
-    outputType: 'binary',
+  // Step 1: Pure-TS memory-hard Argon2id key derivation (RFC 9106, zero WASM)
+  const masterSecretBytes = argon2id(utf8ToBytes(passphrase), salt, {
+    m: memoryCost,
+    t: iterations,
+    p: parallelism,
+    dkLen: 32,
   });
 
   try {

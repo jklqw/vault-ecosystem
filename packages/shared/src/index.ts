@@ -184,7 +184,11 @@ export const MemoryPayloadSchema = z.object({
   mood: z.string().nullable().optional(),
   tags: z.array(z.string()).default([]),
   customMeta: z.record(z.unknown()).optional(),
-  schemaVersion: z.number().int().default(1),
+  dayKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  attachmentIds: z.array(z.string()).optional(),
+  rev: z.number().int().min(1).optional(),
+  deviceId: z.string().min(1).optional(),
+  schemaVersion: z.number().int().default(2),
 });
 export type MemoryPayload = z.infer<typeof MemoryPayloadSchema>;
 
@@ -255,6 +259,10 @@ export interface DecryptedMemory extends MemoryItemResponse {
   mood?: string | null;
   tags: string[];
   customMeta?: Record<string, unknown>;
+  dayKey?: string;
+  attachmentIds?: string[];
+  rev?: number;
+  deviceId?: string;
   schemaVersion: number;
 }
 
@@ -382,6 +390,7 @@ export interface MemoirEncryptedBackup {
     encryptedMetadata: string;
     metaNonce: string;
     fileNonce: string;
+    encryptedDataBase64?: string;
     createdAt: string;
     updatedAt: string;
   }>;
