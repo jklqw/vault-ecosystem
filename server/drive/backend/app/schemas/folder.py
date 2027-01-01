@@ -1,0 +1,54 @@
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.common import validate_display_name
+from app.schemas.file import FileResponse
+
+
+class FolderCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+    parent_id: uuid.UUID | None = None
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        return validate_display_name(value)
+
+
+class FolderRename(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=150)
+    parent_id: uuid.UUID | None = None
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_display_name(value)
+
+
+class FolderResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    owner_id: uuid.UUID
+    parent_id: uuid.UUID | None
+    kind: str = "standard"
+    sandbox_id: str | None = None
+    locked_by_sandbox: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class BreadcrumbItem(BaseModel):
+    id: uuid.UUID | None
+    name: str
+
+
+class ContentsResponse(BaseModel):
+    folders: list[FolderResponse]
+    files: list[FileResponse]
+    breadcrumbs: list[BreadcrumbItem]
