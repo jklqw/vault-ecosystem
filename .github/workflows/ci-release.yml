@@ -78,11 +78,20 @@ jobs:
             echo "::warning::sdkmanager not found under ${SDK_ROOT}/cmdline-tools; relying on preinstalled SDK."
           fi
 
+      - name: Ensure libmagic1 is installed for python-magic
+        run: |
+          if ! ldconfig -p | grep -q libmagic; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends libmagic1
+          fi
+
       - name: Set up Python venv for Drive & pqc-vault
         run: |
           python -m venv server/drive/backend/.venv
           server/drive/backend/.venv/bin/pip install --upgrade pip
-          server/drive/backend/.venv/bin/pip install -r server/drive/backend/requirements.txt "cryptography>=49.0.0" argon2-cffi pytest pytest-asyncio
+          server/drive/backend/.venv/bin/pip install \
+            -r server/drive/backend/requirements.txt \
+            -r server/drive/backend/requirements-dev.txt \
+            -e server/pqc-vault/pqc_vault
 
       - name: Install JS deps & build all 4 web bundles
         run: |
@@ -100,7 +109,7 @@ jobs:
           (cd server/drive/backend && DATABASE_URL='sqlite+aiosqlite:///:memory:' STORAGE_ROOT=/tmp/sfmp_ci_vault ENVIRONMENT=test .venv/bin/pytest -q)
           (cd server/calendar-vault && npm test)
           (cd server/memoir/packages/crypto && pnpm exec vitest run test/v2-and-sync.spec.ts)
-          (cd server/syncboard && pnpm typecheck && pnpm test)
+          (cd server/syncboard && pnpm --filter server exec prisma generate && pnpm typecheck && pnpm test)
           (cd server/strata && go test -race ./...)
 
   release-server:
