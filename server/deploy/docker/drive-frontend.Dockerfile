@@ -1,5 +1,6 @@
 # Built from context `server/` so `drive/frontend` resolves `file:../../packages/ecosystem-pqc-ts`
 FROM node:22-alpine AS build
+ENV CI=true
 WORKDIR /build
 
 COPY packages/ecosystem-pqc-ts /build/packages/ecosystem-pqc-ts

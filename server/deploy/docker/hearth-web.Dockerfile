@@ -1,7 +1,8 @@
 # Built from context `server/`
 FROM node:22-alpine AS builder
 ARG NEXT_PUBLIC_API_URL=""
-ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+ENV CI=true \
+    NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 WORKDIR /build/hearth

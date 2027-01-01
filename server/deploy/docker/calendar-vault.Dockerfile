@@ -2,7 +2,8 @@
 FROM node:22-alpine AS builder
 ARG VITE_USE_REAL_DRIVE=true
 ARG VITE_DRIVE_URL=""
-ENV VITE_USE_REAL_DRIVE=${VITE_USE_REAL_DRIVE} \
+ENV CI=true \
+    VITE_USE_REAL_DRIVE=${VITE_USE_REAL_DRIVE} \
     VITE_DRIVE_URL=${VITE_DRIVE_URL}
 
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate

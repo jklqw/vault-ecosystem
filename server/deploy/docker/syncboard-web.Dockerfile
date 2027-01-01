@@ -1,5 +1,6 @@
 # Built from context `server/` so `syncboard/packages/shared` resolves `file:../../../packages/ecosystem-pqc-ts`
 FROM node:22-alpine AS builder
+ENV CI=true
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 WORKDIR /build/packages/ecosystem-pqc-ts

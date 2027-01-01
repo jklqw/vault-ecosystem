@@ -1,5 +1,6 @@
 # Built from context `server/` (`@memoir/api` depends only on `@memoir/shared`, not `@memoir/crypto`)
 FROM node:22-bookworm-slim AS builder
+ENV CI=true
 
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates python3 make g++ && rm -rf /var/lib/apt/lists/*
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate

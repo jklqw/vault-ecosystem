@@ -1,5 +1,6 @@
 # Built from context `server/` so `syncboard/packages/shared` resolves `file:../../../packages/ecosystem-pqc-ts`
 FROM node:22-alpine AS builder
+ENV CI=true
 RUN apk add --no-cache openssl
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
@@ -15,8 +16,7 @@ COPY syncboard/apps/server ./apps/server
 RUN pnpm install --frozen-lockfile --filter server... \
     && pnpm --filter @syncboard/shared build \
     && pnpm --filter server exec prisma generate \
-    && pnpm --filter server build \
-    && pnpm prune --prod --ignore-scripts
+    && pnpm --filter server build
 
 FROM node:22-alpine AS runner
 RUN apk add --no-cache dumb-init openssl

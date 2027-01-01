@@ -1,5 +1,6 @@
 # Built from context `server/` so `memoir/packages/crypto` resolves `file:../../../packages/ecosystem-pqc-ts`
 FROM node:22-bookworm-slim AS builder
+ENV CI=true
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 WORKDIR /build/packages/ecosystem-pqc-ts
