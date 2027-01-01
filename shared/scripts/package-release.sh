@@ -7,11 +7,11 @@
 #   - SHA256SUMS.pqcv.sig & RELEASE_SIGN_PUBLIC_KEY.json (when signing seeds provided)
 #
 # Usage:
-#   ./shared/scripts/package-release.sh <version> [--offline] [--skip-android-build] [--sign-seeds-env <file>]
+#   ./shared/scripts/package-release.sh <version> [--offline] [--skip-android-build] [--allow-debug-signing] [--sign-seeds-env <file>]
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
-  echo "Usage: $0 <version> [--offline] [--skip-android-build] [--sign-seeds-env <file>]" >&2
+  echo "Usage: $0 <version> [--offline] [--skip-android-build] [--allow-debug-signing] [--sign-seeds-env <file>]" >&2
   exit 2
 fi
 
@@ -19,12 +19,14 @@ VERSION="$1"
 shift
 OFFLINE=0
 SKIP_ANDROID=0
+ALLOW_DEBUG_SIGNING=0
 SIGN_SEEDS_ENV=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --offline) OFFLINE=1; shift ;;
     --skip-android-build) SKIP_ANDROID=1; shift ;;
+    --allow-debug-signing) ALLOW_DEBUG_SIGNING=1; shift ;;
     --sign-seeds-env) SIGN_SEEDS_ENV="${2:-}"; shift 2 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
@@ -76,20 +78,53 @@ fi
 
 SIGNED_APK="${ANDROID_DIR}/app/build/outputs/apk/release/app-release.apk"
 UNSIGNED_APK="${ANDROID_DIR}/app/build/outputs/apk/release/app-release-unsigned.apk"
+APKSIGNER="$(find "${HOME}/Android/Sdk/build-tools" "${ANDROID_HOME:-/nonexistent}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+ZIPALIGN="$(find "${HOME}/Android/Sdk/build-tools" "${ANDROID_HOME:-/nonexistent}/build-tools" -name zipalign 2>/dev/null | sort -V | tail -n 1 || true)"
+APK_OUT="${OUT_DIR}/VaultSync-${VERSION}.apk"
+
 if [[ -f "${SIGNED_APK}" ]]; then
-  APK_SRC="${SIGNED_APK}"
-  APKSIGNER="$(find "${HOME}/Android/Sdk/build-tools" "${ANDROID_HOME:-/nonexistent}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
-  if [[ -n "${APKSIGNER}" ]]; then
-    "${APKSIGNER}" verify --verbose "${APK_SRC}"
+  cp "${SIGNED_APK}" "${APK_OUT}"
+  if [[ -z "${APKSIGNER}" ]]; then
+    echo "ERROR: apksigner not found; cannot verify release APK signature." >&2
+    exit 1
   fi
+  "${APKSIGNER}" verify --verbose --print-certs "${APK_OUT}"
+  if [[ -n "${ZIPALIGN}" ]]; then
+    "${ZIPALIGN}" -c 4 "${APK_OUT}"
+  fi
+  echo "INFO: VaultSync-${VERSION}.apk is SIGNED WITH RELEASE KEY."
+elif [[ -f "${UNSIGNED_APK}" && "${ALLOW_DEBUG_SIGNING}" == "1" ]]; then
+  if [[ -z "${APKSIGNER}" ]]; then
+    echo "ERROR: apksigner not found; cannot perform --allow-debug-signing." >&2
+    exit 1
+  fi
+  TMP_KS="$(mktemp /tmp/vaultsync-debug-ks-XXXXXX.jks)"
+  rm -f "${TMP_KS}"
+  trap 'rm -f "${TMP_KS}"' EXIT
+  DEBUG_PASS="android"
+  keytool -genkeypair -storetype PKCS12 -keystore "${TMP_KS}" -storepass "${DEBUG_PASS}" -keypass "${DEBUG_PASS}" \
+    -alias "androiddebugkey" -keyalg RSA -keysize 4096 -validity 365 \
+    -dname "CN=Android Debug, O=VaultEcosystem, C=US" >/dev/null 2>&1
+  chmod 600 "${TMP_KS}"
+  if [[ -n "${ZIPALIGN}" ]]; then
+    "${ZIPALIGN}" -f -p 4 "${UNSIGNED_APK}" "${APK_OUT}"
+  else
+    cp "${UNSIGNED_APK}" "${APK_OUT}"
+  fi
+  "${APKSIGNER}" sign --ks "${TMP_KS}" --ks-pass "pass:${DEBUG_PASS}" --ks-key-alias "androiddebugkey" \
+    --key-pass "pass:${DEBUG_PASS}" --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+    "${APK_OUT}"
+  "${APKSIGNER}" verify --verbose --print-certs "${APK_OUT}"
+  rm -f "${TMP_KS}"
+  echo "WARNING: VaultSync-${VERSION}.apk was signed with an EPHEMERAL DEBUG/TEST KEY (NOT for production distribution)." >&2
 elif [[ -f "${UNSIGNED_APK}" ]]; then
-  APK_SRC="${UNSIGNED_APK}"
-  echo "WARNING: packaging unsigned release APK (no release keystore configured)." >&2
+  echo "ERROR: Refusing to package unsigned APK (${UNSIGNED_APK}) as VaultSync-${VERSION}.apk — unsigned APKs cannot install on Android!" >&2
+  echo "Configure android/vault-sync-android/keystore.properties (or VAULT_KEYSTORE_* env vars), or pass --allow-debug-signing for local testing only." >&2
+  exit 1
 else
   echo "ERROR: no release APK found under ${ANDROID_DIR}/app/build/outputs/apk/release/" >&2
   exit 1
 fi
-cp "${APK_SRC}" "${OUT_DIR}/VaultSync-${VERSION}.apk"
 
 echo "--> [3/4] Generating SHA256SUMS"
 (cd "${OUT_DIR}" && sha256sum "server-deploy-${VERSION}.tar.gz" "VaultSync-${VERSION}.apk" > SHA256SUMS)
