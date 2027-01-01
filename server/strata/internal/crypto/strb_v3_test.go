@@ -107,7 +107,7 @@ func TestOpenAutoPreservesSTRBV2Compatibility(t *testing.T) {
 }
 
 func TestSTRBV3MatchesEcosystemPQCKATVectors(t *testing.T) {
-	katPath := filepath.Join("..", "..", "..", "shared", "pqc-kat-vectors.json")
+	katPath := filepath.Join("..", "..", "..", "..", "shared", "pqc-kat-vectors.json")
 	raw, err := os.ReadFile(katPath)
 	if err != nil {
 		t.Fatalf("read shared KAT vectors %s: %v", katPath, err)

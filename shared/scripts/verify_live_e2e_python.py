@@ -11,8 +11,8 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-SUPER_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(SUPER_ROOT / "pqc_vault_suite-v2" / "pqc_vault" / "src"))
+MONO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(MONO_ROOT / "server" / "pqc-vault" / "pqc_vault" / "src"))
 
 from pqc_vault.core import HybridSignPublicKey  # noqa: E402
 from pqc_vault.ecosystem import (  # noqa: E402

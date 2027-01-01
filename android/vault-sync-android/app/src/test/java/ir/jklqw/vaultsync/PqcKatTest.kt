@@ -14,7 +14,7 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 
 /**
- * Pure-JVM cross-language KAT verification test suite against `/home/vbnm/Projects/SUPER/shared/pqc-kat-vectors.json`.
+ * Pure-JVM cross-language KAT verification test suite against `shared/pqc-kat-vectors.json`.
  * Verifies byte-for-byte parity across Python (pqc_vault), TypeScript (@jklqw/ecosystem-pqc), and Android (BouncyCastle 1.80.2).
  * Uses zero Android framework stubs and zero org.json.
  */
@@ -22,9 +22,10 @@ class PqcKatTest {
 
     private fun loadKat(): Map<String, Any?> {
         val candidates = listOf(
-            File("../shared/pqc-kat-vectors.json"),
+            File("../../../shared/pqc-kat-vectors.json"),
             File("../../shared/pqc-kat-vectors.json"),
-            File("/home/vbnm/Projects/SUPER/shared/pqc-kat-vectors.json")
+            File("../shared/pqc-kat-vectors.json"),
+            File("/home/vbnm/Projects/vault-ecosystem/shared/pqc-kat-vectors.json")
         )
         val file = candidates.firstOrNull { it.isFile }
             ?: error("Missing shared/pqc-kat-vectors.json (checked: ${candidates.map { it.path }})")

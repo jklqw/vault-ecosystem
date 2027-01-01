@@ -34,7 +34,7 @@ import {
   unlockMemoirVaultV2,
 } from '../src/index.js';
 
-const KAT_PATH = path.resolve(__dirname, '../../../../shared/pqc-kat-vectors.json');
+const KAT_PATH = path.resolve(__dirname, '../../../../../shared/pqc-kat-vectors.json');
 
 describe('@memoir/crypto Phase 4 — Hybrid PQC v2, v1 Dual-Read & Drive mem/ Sync Bridge', () => {
   it('verifies shared/pqc-kat-vectors.json oracle vectors (Argon2id, Mode A, Mode B, zero WASM)', async () => {

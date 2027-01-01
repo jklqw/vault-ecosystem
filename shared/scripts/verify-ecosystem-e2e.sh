@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Reproducible Phase 7 Cross-Platform KAT & Live E2E Verification Suite
+# Reproducible Cross-Platform KAT & Live E2E Verification Suite (`vault-ecosystem`)
 set -euo pipefail
 
-SUPER_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DRIVE_VENV_PY="${SUPER_ROOT}/Drive/backend/.venv/bin/python"
-DRIVE_VENV_PYTEST="${SUPER_ROOT}/Drive/backend/.venv/bin/pytest"
-DRIVE_VENV_UVICORN="${DRIVE_VENV_PY} -m uvicorn"
-DRIVE_VENV_ALEMBIC="${SUPER_ROOT}/Drive/backend/.venv/bin/alembic"
+MONO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+DEFAULT_VENV_DIR="${MONO_ROOT}/server/drive/backend/.venv"
+if [[ ! -x "${DEFAULT_VENV_DIR}/bin/python" && -x "/home/vbnm/Projects/SUPER/Drive/backend/.venv/bin/python" ]]; then
+  DEFAULT_VENV_DIR="/home/vbnm/Projects/SUPER/Drive/backend/.venv"
+fi
+VENV_DIR="${DRIVE_VENV_DIR:-${DEFAULT_VENV_DIR}}"
+DRIVE_VENV_PY="${VENV_DIR}/bin/python"
+DRIVE_VENV_PYTEST="${VENV_DIR}/bin/pytest"
+DRIVE_VENV_ALEMBIC="${VENV_DIR}/bin/alembic"
 
 E2E_PORT="${E2E_PORT:-18765}"
 E2E_DB="/tmp/e2e_drive_$$.db"
@@ -28,17 +32,17 @@ echo "====================================================================="
 echo "PART A — 4-Language KAT Oracle Parity (shared/pqc-kat-vectors.json)"
 echo "====================================================================="
 
-echo "--> [1/4] Python (pqc_vault_suite-v2/pqc_vault)"
-(cd "${SUPER_ROOT}/pqc_vault_suite-v2/pqc_vault" && "${DRIVE_VENV_PYTEST}" -v tests/test_kat_vectors.py)
+echo "--> [1/4] Python (server/pqc-vault/pqc_vault)"
+(cd "${MONO_ROOT}/server/pqc-vault/pqc_vault" && "${DRIVE_VENV_PYTEST}" -v tests/test_kat_vectors.py)
 
-echo "--> [2/4] TypeScript (packages/ecosystem-pqc-ts)"
-(cd "${SUPER_ROOT}/packages/ecosystem-pqc-ts" && pnpm exec vitest run tests/kat.test.ts)
+echo "--> [2/4] TypeScript (server/packages/ecosystem-pqc-ts)"
+(cd "${MONO_ROOT}/server/packages/ecosystem-pqc-ts" && pnpm exec vitest run tests/kat.test.ts)
 
-echo "--> [3/4] Kotlin JVM (vault-sync-android-main)"
-(cd "${SUPER_ROOT}/vault-sync-android-main" && ./gradlew testDebugUnitTest --offline --tests ir.jklqw.vaultsync.PqcKatTest)
+echo "--> [3/4] Kotlin JVM (android/vault-sync-android)"
+(cd "${MONO_ROOT}/android/vault-sync-android" && ./gradlew testDebugUnitTest --offline --tests ir.jklqw.vaultsync.PqcKatTest)
 
-echo "--> [4/4] Go (strata STRB v3 + Python independent KAT verifier)"
-(cd "${SUPER_ROOT}/strata" && go test -v ./internal/crypto/... -run TestSTRBV3MatchesEcosystemPQCKATVectors && "${DRIVE_VENV_PY}" ./scripts/verify-crypto-vectors.py)
+echo "--> [4/4] Go (server/strata STRB v3 + Python independent KAT verifier)"
+(cd "${MONO_ROOT}/server/strata" && go test -v ./internal/crypto/... -run TestSTRBV3MatchesEcosystemPQCKATVectors && "${DRIVE_VENV_PY}" ./scripts/verify-crypto-vectors.py)
 
 echo ""
 echo "====================================================================="
@@ -53,7 +57,7 @@ export SECRET_KEY="e2e-test-jwt-secret-key-not-for-production-0123456789"
 export DRIVE_SANDBOX_SERVICE_TOKEN="e2e-service-token-not-for-production"
 
 (
-  cd "${SUPER_ROOT}/Drive/backend"
+  cd "${MONO_ROOT}/server/drive/backend"
   "${DRIVE_VENV_ALEMBIC}" upgrade head
   "${DRIVE_VENV_PY}" -m uvicorn app.main:app --host 127.0.0.1 --port "${E2E_PORT}" >"${UVICORN_LOG}" 2>&1 &
   echo $! > "/tmp/e2e_drive_pid_$$"
@@ -74,15 +78,19 @@ if ! curl -sf "http://127.0.0.1:${E2E_PORT}/api/v1/vault/server-public-key" >/de
   exit 1
 fi
 
-DRIVE_URL="http://127.0.0.1:${E2E_PORT}" E2E_TRANSCRIPT_PATH="${E2E_TRANSCRIPT}" node "${SUPER_ROOT}/scripts/verify_live_e2e.mjs"
-E2E_TRANSCRIPT_PATH="${E2E_TRANSCRIPT}" "${DRIVE_VENV_PY}" "${SUPER_ROOT}/scripts/verify_live_e2e_python.py"
+DRIVE_URL="http://127.0.0.1:${E2E_PORT}" E2E_TRANSCRIPT_PATH="${E2E_TRANSCRIPT}" node "${MONO_ROOT}/shared/scripts/verify_live_e2e.mjs"
+E2E_TRANSCRIPT_PATH="${E2E_TRANSCRIPT}" "${DRIVE_VENV_PY}" "${MONO_ROOT}/shared/scripts/verify_live_e2e_python.py"
 
 echo ""
 echo "====================================================================="
 echo "PART C — Zero-WASM Web Production Bundle Sweep"
 echo "====================================================================="
-for dist in calendar-vault/dist MEMOIR/apps/web/dist syncboard/apps/web/dist Drive/frontend/dist; do
-  count="$(find "${SUPER_ROOT}/${dist}" -name '*.wasm' 2>/dev/null | wc -l | tr -d ' ')"
+for dist in server/calendar-vault/dist server/memoir/apps/web/dist server/syncboard/apps/web/dist server/drive/frontend/dist; do
+  if [[ ! -d "${MONO_ROOT}/${dist}" ]]; then
+    echo "ERROR: missing production bundle ${dist}"
+    exit 1
+  fi
+  count="$(find "${MONO_ROOT}/${dist}" -name '*.wasm' 2>/dev/null | wc -l | tr -d ' ')"
   echo "  ${dist}: ${count} .wasm files"
   if [[ "${count}" != "0" ]]; then
     echo "ERROR: unexpected .wasm file(s) in ${dist}"
@@ -91,4 +99,4 @@ for dist in calendar-vault/dist MEMOIR/apps/web/dist syncboard/apps/web/dist Dri
 done
 
 echo ""
-echo "SUCCESS: All Phase 7 cross-platform KAT, live E2E, and zero-WASM checks passed!"
+echo "SUCCESS: All cross-platform KAT, live E2E, and zero-WASM checks passed in vault-ecosystem!"

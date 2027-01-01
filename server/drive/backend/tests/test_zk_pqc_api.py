@@ -26,7 +26,7 @@ from app.services.server_signer import (
     set_server_signer_for_tests,
 )
 
-KAT_PATH = Path(__file__).resolve().parents[3] / "shared" / "pqc-kat-vectors.json"
+KAT_PATH = Path(__file__).resolve().parents[4] / "shared" / "pqc-kat-vectors.json"
 
 
 async def _register_and_login(client: AsyncClient, email: str, password: str = "Str0ng!Password123") -> dict[str, str]:

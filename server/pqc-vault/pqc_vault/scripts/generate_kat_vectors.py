@@ -75,7 +75,7 @@ from pqc_vault.ecosystem import (
 )
 from pqc_vault.keys import KEM_ALG, SIG_ALG
 
-OUTPUT_PATH = REPO_ROOT.parent.parent / "shared" / "pqc-kat-vectors.json"
+OUTPUT_PATH = REPO_ROOT.parent.parent.parent / "shared" / "pqc-kat-vectors.json"
 
 
 def _seed(byte_val: int, length: int = 32) -> bytes:

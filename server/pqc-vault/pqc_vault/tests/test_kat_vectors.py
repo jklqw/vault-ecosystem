@@ -35,7 +35,7 @@ from pqc_vault.ecosystem import (
     verify_http_response,
 )
 
-KAT_PATH = Path(__file__).resolve().parents[3] / "shared" / "pqc-kat-vectors.json"
+KAT_PATH = Path(__file__).resolve().parents[4] / "shared" / "pqc-kat-vectors.json"
 
 
 @pytest.fixture(scope="module")

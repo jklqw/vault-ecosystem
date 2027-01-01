@@ -95,7 +95,7 @@ def _b64u_dec(value: str) -> bytes:
 
 
 def verify_ecosystem_hybrid_pqc_kat(repo_root: pathlib.Path) -> None:
-    kat_path = repo_root.parent / "shared" / "pqc-kat-vectors.json"
+    kat_path = repo_root.parent.parent / "shared" / "pqc-kat-vectors.json"
     if not kat_path.exists():
         raise AssertionError(f"missing ecosystem KAT oracle: {kat_path}")
     kat = json.loads(kat_path.read_text(encoding="utf-8"))

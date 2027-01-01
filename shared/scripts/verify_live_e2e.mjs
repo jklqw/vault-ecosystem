@@ -26,7 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SUPER_ROOT = path.resolve(__dirname, "..");
+const MONO_ROOT = path.resolve(__dirname, "../..");
 
 const {
   DriveBlobSyncClient,
@@ -36,14 +36,14 @@ const {
   utf8Encode,
   utf8Decode,
   verifyHttpServerResponse,
-} = await import(path.join(SUPER_ROOT, "packages/ecosystem-pqc-ts/dist/esm/index.js"));
+} = await import(path.join(MONO_ROOT, "server/packages/ecosystem-pqc-ts/dist/esm/index.js"));
 
 const { MemoirDriveSyncBridge, buildCanonicalMemoirRecordV2 } = await import(
-  path.join(SUPER_ROOT, "MEMOIR/packages/crypto/dist/v2.js")
+  path.join(MONO_ROOT, "server/memoir/packages/crypto/dist/v2.js")
 );
 
 const { SyncBoardDriveBridge, buildCanonicalSyncBoardDocV2 } = await import(
-  path.join(SUPER_ROOT, "syncboard/packages/shared/dist/esm/index.js")
+  path.join(MONO_ROOT, "server/syncboard/packages/shared/dist/esm/index.js")
 );
 
 const DRIVE_URL = (process.env.DRIVE_URL || "http://127.0.0.1:18765").replace(/\/+$/, "");

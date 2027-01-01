@@ -45,7 +45,7 @@ import {
   type EncryptedEnvelopeV2ModeB,
 } from '../src/index.js';
 
-const KAT_PATH = resolve(import.meta.dirname, '../../../shared/pqc-kat-vectors.json');
+const KAT_PATH = resolve(import.meta.dirname, '../../../../shared/pqc-kat-vectors.json');
 const kat = JSON.parse(readFileSync(KAT_PATH, 'utf8'));
 
 function loadKatKeys() {

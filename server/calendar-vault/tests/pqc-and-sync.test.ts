@@ -33,7 +33,7 @@ import type { LocalVaultStore } from '../src/core/storage/vaultDb';
 import { VaultController } from '../src/core/vault/vaultController';
 import { LocalMockMemoirAdapter } from '../src/adapters/localMockMemoir';
 
-const KAT_PATH = path.resolve(__dirname, '../../shared/pqc-kat-vectors.json');
+const KAT_PATH = path.resolve(__dirname, '../../../shared/pqc-kat-vectors.json');
 
 class InMemoryVaultStore {
   private meta = new Map<string, unknown>();
