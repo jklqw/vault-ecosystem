@@ -26,10 +26,11 @@
   - Verification: `bash -n` on all 3 scripts OK; `init-production-secrets.sh` dry-run wrote mode `600` with valid 32B unpadded b64url `Ed25519`/`ML-DSA-87` seeds + `PUBLIC_KEY_BUNDLE_JSON` (`ed25519=32B`, `mlDsa87=2592B`, 16-hex `kid`), temp file removed; `docker compose --env-file server/deploy/.env.example -f server/deploy/docker-compose.yml config --quiet` passed (default & `pqc-sidecar` profiles); Nginx `default.conf` (23 blocks) & `spa-static.conf` (4 blocks) balanced with TLS 1.3, `32M`, `/ws/boards`, `X-Requested-With`, exposed PQC CORS headers, blocked internal routes (`403`), and strict `script-src 'self'` CSP; `init-databases.sql` verified (4 DBs).
   - Notes: Docker daemon, `postgres`, `redis-server`, and `nginx` binary are not installed/running locally, so live container specs (`hearth` `internal-users.test.ts` & `phase-h3-sync.test.ts`, `memoir` `health.controller.spec.ts`, Postgres Alembic `upgrade head`, and live `smoke-live-stack.sh`) are documented in `SUPER/reports/phase-9-report.md` to run on a Docker-enabled host. Zero `.env` or secret files exist in git.
 
-- [ ] **Phase 10** — Android Production Release Hardening (`R8/ProGuard`, Signed APK, SPKI Pinning & Strict PQC Defaults)
-  - Commit SHA: _pending_
-  - Verification: _pending_
-  - Notes: _none yet_
+- [x] **Phase 10** — Android Production Release Hardening (`R8/ProGuard`, Signed APK, SPKI Pinning & Strict PQC Defaults)
+  - Status: `[x] COMPLETED`
+  - Commit SHA: `vault-ecosystem` `0fb21886abfc5a04d9ff3e1516bc406528a7d473` (`android/` — `8 files changed, 441 insertions(+), 11 deletions(-)`)
+  - Verification: `bash -n` on both `android/scripts/*.sh` OK; `extract-spki-pin.sh --cert` verified 44-char Base64 SHA-256 SPKI pin; ephemeral RSA-4096 PKCS12 keystore + real `init-production-secrets.sh` `PUBLIC_KEY_BUNDLE_JSON` → `./gradlew assembleRelease testDebugUnitTest --offline -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease` **`BUILD SUCCESSFUL`**; signed R8 APK **`4.3M` (`4,438,647` B vs `21M` debug)**; `apksigner verify` → **`Verifies (v2 scheme: true, 1 signer)`**; R8 kept all BouncyCastle PQC + `HybridPqCryptoEngine` + `SyncWorker` classes intact; JVM unit tests **`40/40` passed** (`CoreCodecsTest`: 31, `PqcKatTest`: 6, `ReleaseConfigResolverTest`: 3); all `/tmp` test files deleted.
+  - Notes: Real bug caught & fixed during Gate 10 — PKCS12 keystores require `keyPassword == storePassword`; `generate-release-keystore.sh` now enforces this with a warning if overridden. Offline lintVital task (`lint-gradle:32.5.3`) is uncached locally; online CI runs full lintVital normally.
 
 - [ ] **Phase 11** — Unified CI/CD, Release Packaging Script, Security Scan & `v1.0.0` Readiness
   - Commit SHA: _pending_
