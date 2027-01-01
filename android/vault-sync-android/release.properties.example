@@ -1,0 +1,12 @@
+# Copy to `release.properties` (gitignored) OR pass via -P / environment variables.
+# Values are baked into BuildConfig for production release builds.
+# Zero private secrets belong here — ONLY public URLs, public keys, and TLS SPKI pins.
+
+VAULT_PROD_DRIVE_URL=https://drive.example.com
+VAULT_PROD_AI_URL=https://ai.example.com
+VAULT_PROD_ALLOWED_HOSTS=drive.example.com,ai.example.com
+VAULT_PROD_SPKI_PINS=REPLACE_WITH_PRIMARY_SPKI_PIN=,REPLACE_WITH_BACKUP_SPKI_PIN=
+# Base64URL (no padding) of PUBLIC_KEY_BUNDLE_JSON emitted by server/deploy/scripts/init-production-secrets.sh
+VAULT_PROD_SERVER_PUBKEY_B64U=
+VAULT_PROD_STRICT_SIG=true
+VAULT_PROD_AUTH_BOUND_BIO=true

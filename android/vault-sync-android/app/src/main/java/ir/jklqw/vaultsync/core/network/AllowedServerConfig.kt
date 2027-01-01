@@ -1,8 +1,79 @@
 package ir.jklqw.vaultsync.core.network
 
 import android.content.Context
+import ir.jklqw.vaultsync.BuildConfig
 import ir.jklqw.vaultsync.core.crypto.BiometricPasskeyStore
 import ir.jklqw.vaultsync.core.model.GalleryQualityPreset
+import java.nio.charset.StandardCharsets
+import java.util.Base64
+
+/**
+ * Pure-JVM helper resolving release BuildConfig defaults (zero Android stubs).
+ * Debug builds and unconfigured release builds remain sandbox-friendly;
+ * configured release builds automatically enable strict PQC verification,
+ * SPKI pinning, non-mock Drive URL, and auth-bound biometrics.
+ */
+object ReleaseConfigResolver {
+    private val KID_RE = Regex("\"kid\"\\s*:\\s*\"([0-9a-f]{16})\"")
+    private val ALG_RE = Regex("\"alg\"\\s*:\\s*\"HYBRID-MLDSA87-ED25519\"")
+    private val ED_RE = Regex("\"ed25519PublicKey\"\\s*:\\s*\"[A-Za-z0-9_-]+\"")
+    private val PQ_RE = Regex("\"mlDsa87PublicKey\"\\s*:\\s*\"[A-Za-z0-9_-]+\"")
+
+    /** Decodes Base64URL-encoded `PUBLIC_KEY_BUNDLE_JSON` -> Pair(json, kid), or null if invalid. */
+    fun decodeServerPubKeyB64u(rawB64u: String): Pair<String, String>? {
+        val cleaned = rawB64u.trim()
+        if (cleaned.isEmpty()) return null
+        val json = runCatching {
+            val padded = cleaned + "=".repeat((4 - cleaned.length % 4) % 4)
+            String(Base64.getUrlDecoder().decode(padded), StandardCharsets.UTF_8)
+        }.getOrNull() ?: return null
+        if (!ALG_RE.containsMatchIn(json) || !ED_RE.containsMatchIn(json) || !PQ_RE.containsMatchIn(json)) {
+            return null
+        }
+        val kid = KID_RE.find(json)?.groupValues?.get(1) ?: return null
+        return json to kid
+    }
+
+    fun resolveDefaults(
+        isDebug: Boolean,
+        prodDriveUrl: String,
+        prodAiUrl: String,
+        prodAllowedHostsCsv: String,
+        prodSpkiPinsCsv: String,
+        prodServerPubKeyB64u: String,
+        prodStrictSig: Boolean,
+        prodAuthBoundBio: Boolean
+    ): AllowedServerConfig {
+        val configured = !isDebug && (prodDriveUrl.isNotBlank() || prodServerPubKeyB64u.isNotBlank())
+        if (!configured) return AllowedServerConfig()
+
+        val hosts = prodAllowedHostsCsv.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val pins = prodSpkiPinsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val decodedKey = decodeServerPubKeyB64u(prodServerPubKeyB64u)
+        return AllowedServerConfig(
+            useLocalMockDrive = prodDriveUrl.isBlank(),
+            driveBaseUrl = prodDriveUrl.trim().trimEnd('/').ifBlank { "https://drive.jklqw.local:8443" },
+            aiBaseUrl = prodAiUrl.trim().trimEnd('/').ifBlank { "https://ai.jklqw.local:8443" },
+            allowedHosts = hosts.ifEmpty { setOf("drive.jklqw.local", "ai.jklqw.local") },
+            spkiSha256Pins = pins,
+            serverSignPublicKeyJson = decodedKey?.first.orEmpty(),
+            serverKeyKid = decodedKey?.second.orEmpty(),
+            strictSignatureCheck = prodStrictSig && decodedKey != null,
+            authBoundBiometric = prodAuthBoundBio
+        )
+    }
+
+    fun fromBuildConfig(): AllowedServerConfig = resolveDefaults(
+        isDebug = BuildConfig.DEBUG,
+        prodDriveUrl = BuildConfig.VAULT_PROD_DRIVE_URL,
+        prodAiUrl = BuildConfig.VAULT_PROD_AI_URL,
+        prodAllowedHostsCsv = BuildConfig.VAULT_PROD_ALLOWED_HOSTS,
+        prodSpkiPinsCsv = BuildConfig.VAULT_PROD_SPKI_PINS,
+        prodServerPubKeyB64u = BuildConfig.VAULT_PROD_SERVER_PUBKEY_B64U,
+        prodStrictSig = BuildConfig.VAULT_PROD_STRICT_SIG,
+        prodAuthBoundBio = BuildConfig.VAULT_PROD_AUTH_BOUND_BIO
+    )
+}
 
 data class AllowedServerConfig(
     val useLocalMockDrive: Boolean = true,
@@ -53,11 +124,15 @@ class ServerConfigStore(context: Context) {
     private val secretStore = BiometricPasskeyStore(context.applicationContext)
 
     fun load(): AllowedServerConfig {
-        val hosts = prefs.getString("allowed_hosts", "drive.jklqw.local,ai.jklqw.local")
+        val defaults = ReleaseConfigResolver.fromBuildConfig()
+        val defaultHostsCsv = defaults.allowedHosts.joinToString(",")
+        val defaultPinsCsv = defaults.spkiSha256Pins.joinToString(",")
+
+        val hosts = prefs.getString("allowed_hosts", defaultHostsCsv)
             .orEmpty().split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
         val ips = prefs.getString("allowed_ips", "127.0.0.1")
             .orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        val pins = prefs.getString("spki_pins", "")
+        val pins = prefs.getString("spki_pins", defaultPinsCsv)
             .orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val bypassPkgs = prefs.getString("fw_bypass_pkgs", "")
             .orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
@@ -77,21 +152,21 @@ class ServerConfigStore(context: Context) {
         } else ""
 
         return AllowedServerConfig(
-            useLocalMockDrive = prefs.getBoolean("use_local_mock", true),
-            driveBaseUrl = prefs.getString("drive_base_url", "https://drive.jklqw.local:8443").orEmpty(),
-            useLocalMockAi = prefs.getBoolean("use_local_mock_ai", true),
-            aiBaseUrl = prefs.getString("ai_base_url", "https://ai.jklqw.local:8443").orEmpty(),
+            useLocalMockDrive = prefs.getBoolean("use_local_mock", defaults.useLocalMockDrive),
+            driveBaseUrl = prefs.getString("drive_base_url", defaults.driveBaseUrl).orEmpty(),
+            useLocalMockAi = prefs.getBoolean("use_local_mock_ai", defaults.useLocalMockAi),
+            aiBaseUrl = prefs.getString("ai_base_url", defaults.aiBaseUrl).orEmpty(),
             aiEndpointPath = prefs.getString("ai_endpoint_path", "/api/v1/ai/chat").orEmpty(),
             aiModelName = prefs.getString("ai_model_name", "ecosystem-default").orEmpty(),
             allowedHosts = hosts,
             allowedIps = ips,
             spkiSha256Pins = pins,
             serverPublicKeyBase64 = prefs.getString("server_pubkey_b64", "").orEmpty(),
-            serverSignPublicKeyJson = prefs.getString("server_sign_pubkey_json", "").orEmpty(),
-            serverKeyKid = prefs.getString("server_key_kid", "").orEmpty(),
-            strictSignatureCheck = prefs.getBoolean("strict_sig", false),
+            serverSignPublicKeyJson = prefs.getString("server_sign_pubkey_json", defaults.serverSignPublicKeyJson).orEmpty(),
+            serverKeyKid = prefs.getString("server_key_kid", defaults.serverKeyKid).orEmpty(),
+            strictSignatureCheck = prefs.getBoolean("strict_sig", defaults.strictSignatureCheck),
             authToken = resolvedToken,
-            authBoundBiometric = prefs.getBoolean("auth_bound_biometric", false),
+            authBoundBiometric = prefs.getBoolean("auth_bound_biometric", defaults.authBoundBiometric),
             firewallModeAllApps = prefs.getBoolean("fw_all_apps", false),
             firewallBypassPackages = bypassPkgs,
             galleryQuality = quality,

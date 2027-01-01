@@ -1,7 +1,64 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+fun loadOptionalProperties(file: File): Properties {
+    val props = Properties()
+    if (file.isFile) {
+        file.inputStream().use { props.load(it) }
+    }
+    return props
+}
+
+val releaseProps = loadOptionalProperties(rootProject.file("release.properties"))
+val keystoreProps = loadOptionalProperties(rootProject.file("keystore.properties"))
+
+fun resolveConfig(key: String, default: String = ""): String {
+    val fromFile = releaseProps.getProperty(key)?.trim()
+    if (!fromFile.isNullOrEmpty()) return fromFile
+    val fromGradle = project.findProperty(key)?.toString()?.trim()
+    if (!fromGradle.isNullOrEmpty()) return fromGradle
+    val fromEnv = System.getenv(key)?.trim()
+    if (!fromEnv.isNullOrEmpty()) return fromEnv
+    return default
+}
+
+fun resolveSigning(propKey: String, envKey: String): String? {
+    val fromFile = keystoreProps.getProperty(propKey)?.trim()
+    if (!fromFile.isNullOrEmpty()) return fromFile
+    val fromEnv = System.getenv(envKey)?.trim()
+    if (!fromEnv.isNullOrEmpty()) return fromEnv
+    return null
+}
+
+fun quoteJava(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "") + "\""
+
+val prodDriveUrl = resolveConfig("VAULT_PROD_DRIVE_URL")
+val prodAiUrl = resolveConfig("VAULT_PROD_AI_URL")
+val prodAllowedHosts = resolveConfig("VAULT_PROD_ALLOWED_HOSTS")
+val prodSpkiPins = resolveConfig("VAULT_PROD_SPKI_PINS")
+val prodServerPubKeyB64u = resolveConfig("VAULT_PROD_SERVER_PUBKEY_B64U")
+val prodStrictSig = resolveConfig(
+    "VAULT_PROD_STRICT_SIG",
+    default = if (prodServerPubKeyB64u.isNotBlank()) "true" else "false"
+).equals("true", ignoreCase = true)
+val prodAuthBoundBio = resolveConfig(
+    "VAULT_PROD_AUTH_BOUND_BIO",
+    default = if (prodDriveUrl.isNotBlank() || prodServerPubKeyB64u.isNotBlank()) "true" else "false"
+).equals("true", ignoreCase = true)
+
+val releaseStoreFilePath = resolveSigning("storeFile", "VAULT_KEYSTORE_PATH")
+val releaseStorePassword = resolveSigning("storePassword", "VAULT_KEYSTORE_PASSWORD")
+val releaseKeyAlias = resolveSigning("keyAlias", "VAULT_KEY_ALIAS")
+val releaseKeyPassword = resolveSigning("keyPassword", "VAULT_KEY_PASSWORD")
+val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "ir.jklqw.vaultsync"
@@ -15,15 +72,38 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "VAULT_PROD_DRIVE_URL", quoteJava(prodDriveUrl))
+        buildConfigField("String", "VAULT_PROD_AI_URL", quoteJava(prodAiUrl))
+        buildConfigField("String", "VAULT_PROD_ALLOWED_HOSTS", quoteJava(prodAllowedHosts))
+        buildConfigField("String", "VAULT_PROD_SPKI_PINS", quoteJava(prodSpkiPins))
+        buildConfigField("String", "VAULT_PROD_SERVER_PUBKEY_B64U", quoteJava(prodServerPubKeyB64u))
+        buildConfigField("boolean", "VAULT_PROD_STRICT_SIG", prodStrictSig.toString())
+        buildConfigField("boolean", "VAULT_PROD_AUTH_BOUND_BIO", prodAuthBoundBio.toString())
+    }
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = file(releaseStoreFilePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
