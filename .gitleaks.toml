@@ -1,12 +1,17 @@
 # Scoped gitleaks allowlist for vault-ecosystem.
+# Uses top-level singular [allowlist] for compatibility with BOTH
+# gitleaks v8.24.3 (gitleaks/gitleaks-action@v2) and gitleaks v8.25+ / v8.30+.
 # Allows ONLY deterministic public KAT vectors, unit/security test fixtures,
-# and minified third-party vendor JS. NEVER allowlist production dirs or .env files.
+# CI workflow dummy test secrets, and minified third-party vendor JS.
+# NEVER allowlist production app directories or .env files.
+
+title = "vault-ecosystem gitleaks configuration"
 
 [extend]
 useDefault = true
 
-[[allowlists]]
-description = "Public deterministic KAT oracle vectors and unit/CI test fixtures"
+[allowlist]
+description = "Public deterministic KAT oracle vectors, test/CI fixtures, and vendor xterm.js"
 paths = [
   '''^shared/pqc-kat-vectors\.json$''',
   '''(^|/)tests?/[^/]+\.(py|ts|js|kt|go)$''',
@@ -15,5 +20,5 @@ paths = [
   '''(^|/)packages/.*/src/.*\.test\.ts$''',
   '''^backend/tests/test_.*\.py$''',
   '''^\.github/workflows/(ci|security)\.yml$''',
-  '''cmd/strata-console/static/vendor/xterm\.js$''',
+  '''(^|/)cmd/strata-console/static/vendor/xterm\.js$''',
 ]
