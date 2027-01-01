@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -232,12 +233,26 @@ func fixedMagicAndMeta() []byte {
 	return []byte("STRB\x02\x01\x1floc-v1-1758a8c3d896daef05cadaa5")
 }
 
+func resolveVerifyPython() string {
+	for _, env := range []string{"STRATA_VERIFY_PYTHON", "PYTHON"} {
+		if v := os.Getenv(env); v != "" {
+			return v
+		}
+	}
+	venvPy := filepath.Join("..", "..", "..", "drive", "backend", ".venv", "bin", "python")
+	if info, err := os.Stat(venvPy); err == nil && !info.IsDir() {
+		return venvPy
+	}
+	return "python3"
+}
+
 func TestS065IndependentPythonVectorsVerification(t *testing.T) {
 	scriptPath := filepath.Join("..", "..", "scripts", "verify-crypto-vectors.py")
-	cmd := exec.CommandContext(t.Context(), "python3", scriptPath)
+	py := resolveVerifyPython()
+	cmd := exec.CommandContext(t.Context(), py, scriptPath)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("verify-crypto-vectors.py failed: %v\n%s", err, string(out))
+		t.Fatalf("verify-crypto-vectors.py failed (python=%s): %v\n%s", py, err, string(out))
 	}
 	t.Logf("%s", bytes.TrimSpace(out))
 }

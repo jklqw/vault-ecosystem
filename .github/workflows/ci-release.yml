@@ -110,7 +110,7 @@ jobs:
           (cd server/calendar-vault && npm test)
           (cd server/memoir/packages/crypto && pnpm exec vitest run test/v2-and-sync.spec.ts)
           (cd server/syncboard && pnpm --filter server exec prisma generate && pnpm typecheck && pnpm test)
-          (cd server/strata && go test -race ./...)
+          (cd server/strata && STRATA_VERIFY_PYTHON="$PWD/../drive/backend/.venv/bin/python" PATH="$PWD/../drive/backend/.venv/bin:$PATH" go test -race ./...)
 
   release-server:
     name: Validate, Build & Package Server Deploy Stack
@@ -138,11 +138,20 @@ jobs:
         run: |
           mkdir -p /tmp/ci-certs
           openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/ci-certs/privkey.pem -out /tmp/ci-certs/fullchain.pem -days 1 -subj "/CN=drive.example.com"
+          trap 'rm -rf /tmp/ci-certs' EXIT
           docker run --rm \
+            --add-host drive-backend:127.0.0.1 \
+            --add-host drive-frontend:127.0.0.1 \
+            --add-host memoir-api:127.0.0.1 \
+            --add-host memoir-web:127.0.0.1 \
+            --add-host syncboard-server:127.0.0.1 \
+            --add-host syncboard-web:127.0.0.1 \
+            --add-host calendar-vault:127.0.0.1 \
+            --add-host hearth-api:127.0.0.1 \
+            --add-host hearth-web:127.0.0.1 \
             -v "$PWD/server/deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
             -v "/tmp/ci-certs:/etc/nginx/certs:ro" \
-            nginx:1.27-alpine nginx -t || true
-          rm -rf /tmp/ci-certs
+            nginx:1.27-alpine nginx -t
 
       - name: Build server Docker images
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
@@ -335,6 +344,7 @@ jobs:
             python ../shared/scripts/verify-release-artifacts.py .
           else
             echo "::notice::Release PQC signing seeds not configured; publishing SHA256SUMS without .pqcv.sig."
+            sha256sum -c SHA256SUMS
           fi
 
       - name: Publish GitHub Release
