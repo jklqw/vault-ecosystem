@@ -4,13 +4,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 WORKDIR /build/hearth
-COPY hearth/pnpm-lock.yaml hearth/pnpm-workspace.yaml hearth/package.json ./
+COPY hearth/pnpm-lock.yaml hearth/pnpm-workspace.yaml hearth/package.json hearth/tsconfig.base.json ./
 COPY hearth/packages ./packages
 COPY hearth/apps/api ./apps/api
 
 RUN pnpm install --frozen-lockfile --filter @ide/api... \
     && pnpm --filter @ide/contracts build \
     && pnpm --filter @ide/database build \
+    && pnpm --filter @ide/sandbox build \
+    && pnpm --filter @hearth/strata-client build \
     && pnpm --filter @ide/api build
 
 FROM node:22-bookworm-slim AS runner

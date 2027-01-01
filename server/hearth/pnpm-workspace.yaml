@@ -1,3 +1,13 @@
 packages:
   - "apps/*"
   - "packages/*"
+
+onlyBuiltDependencies:
+  - "@prisma/client"
+  - "@prisma/engines"
+  - prisma
+  - argon2
+  - esbuild
+  - "@esbuild/linux-x64"
+  - sharp
+  - msgpackr-extract

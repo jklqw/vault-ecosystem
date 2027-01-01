@@ -5,7 +5,7 @@ ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 WORKDIR /build/hearth
-COPY hearth/pnpm-lock.yaml hearth/pnpm-workspace.yaml hearth/package.json ./
+COPY hearth/pnpm-lock.yaml hearth/pnpm-workspace.yaml hearth/package.json hearth/tsconfig.base.json ./
 COPY hearth/packages ./packages
 COPY hearth/apps/web ./apps/web
 
@@ -19,7 +19,8 @@ RUN apk add --no-cache dumb-init
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000
 COPY --from=builder --chown=node:node /build/hearth /app
+WORKDIR /app/apps/web
 USER node
 EXPOSE 3000
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
-CMD ["pnpm", "--filter", "@ide/web", "start"]
+CMD ["node", "node_modules/next/dist/bin/next", "start", "-p", "3000"]

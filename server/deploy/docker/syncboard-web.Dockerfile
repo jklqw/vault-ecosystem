@@ -7,7 +7,7 @@ COPY packages/ecosystem-pqc-ts ./
 RUN pnpm install --frozen-lockfile --config.strict-dep-builds=false && pnpm build
 
 WORKDIR /build/syncboard
-COPY syncboard/pnpm-workspace.yaml syncboard/package.json syncboard/pnpm-lock.yaml syncboard/.npmrc ./
+COPY syncboard/pnpm-workspace.yaml syncboard/package.json syncboard/pnpm-lock.yaml syncboard/.npmrc syncboard/tsconfig.base.json ./
 COPY syncboard/packages/shared ./packages/shared
 COPY syncboard/apps/web ./apps/web
 
