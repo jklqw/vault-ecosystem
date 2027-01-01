@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
     private var pendingExportDocId: String? = null
     private var pendingUploadFolderPath: String = "/"
     private var pendingBootstrapImport: Boolean = false
+    private val pendingBootstrapImportUriState = mutableStateOf<android.net.Uri?>(null)
     private lateinit var widgetHostManager: VaultAppWidgetManager
     private val hostedAndroidWidgetsState = mutableStateOf<List<HostedAndroidWidgetInfo>>(emptyList())
     private var pendingAppWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
@@ -138,7 +139,7 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             if (pendingBootstrapImport) {
                 pendingBootstrapImport = false
-                viewModel.importBootstrapFromUri(uri, "")
+                pendingBootstrapImportUriState.value = uri
             } else {
                 viewModel.importExternalFile(uri, pendingUploadFolderPath)
             }
@@ -319,6 +320,39 @@ class MainActivity : ComponentActivity() {
                             onStopFirewall = { VaultFirewallVpnService.stop(this@MainActivity) },
                             onLock = viewModel::lockVault
                         )
+                        val importUri = pendingBootstrapImportUriState.value
+                        if (importUri != null) {
+                            var importPassphrase by remember(importUri) { mutableStateOf("") }
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { pendingBootstrapImportUriState.value = null },
+                                title = { androidx.compose.material3.Text("Import Encrypted Vault Bundle") },
+                                text = {
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = importPassphrase,
+                                        onValueChange = { importPassphrase = it },
+                                        label = { androidx.compose.material3.Text("Vault Passphrase") },
+                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                        singleLine = true
+                                    )
+                                },
+                                confirmButton = {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            val uri = importUri
+                                            val pass = importPassphrase
+                                            pendingBootstrapImportUriState.value = null
+                                            viewModel.importBootstrapFromUri(uri, pass)
+                                        },
+                                        enabled = importPassphrase.isNotEmpty()
+                                    ) { androidx.compose.material3.Text("Import") }
+                                },
+                                dismissButton = {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = { pendingBootstrapImportUriState.value = null }
+                                    ) { androidx.compose.material3.Text("Cancel") }
+                                }
+                            )
+                        }
                     }
                 } else {
                     var hideBottomIsland by remember { mutableStateOf(false) }

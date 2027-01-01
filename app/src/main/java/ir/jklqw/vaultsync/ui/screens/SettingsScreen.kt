@@ -184,6 +184,7 @@ fun SettingsScreen(
         accentPreset = accentPreset.name,
         nowBarEnabled = nowBarEnabled,
         edgePanelEnabled = edgePanelEnabled,
+        authBoundBiometric = authBoundBiometric,
         biometricPasskeyEnabled = biometricPasskeyEnabled,
         lockOnlyOnScreenOff = lockOnlyOnScreenOff,
         appPromotionAlgorithm = promoAlgo.name,
@@ -526,6 +527,23 @@ fun SettingsScreen(
                                         onCheckedChange = {
                                             biometricPasskeyEnabled = it
                                             onSaveConfig(buildConfig().copy(biometricPasskeyEnabled = it))
+                                        }
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Auth-Bound Biometric Key", color = OneUiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text("Require biometric prompt per CryptoObject unwrap (AndroidKeyStore)", color = OneUiColors.TextSecondary, fontSize = 11.sp)
+                                    }
+                                    Switch(
+                                        checked = authBoundBiometric,
+                                        onCheckedChange = {
+                                            authBoundBiometric = it
+                                            onSaveConfig(buildConfig().copy(authBoundBiometric = it))
                                         }
                                     )
                                 }
