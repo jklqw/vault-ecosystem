@@ -1,0 +1,33 @@
+[Unit]
+Description=Hearth Two-Way Home Sync Worker
+After=network-online.target postgresql.service redis-server.service stratad.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hearth
+Group=hearth
+WorkingDirectory=/opt/hearth
+EnvironmentFile=/etc/hearth/hearth.env
+Environment=NODE_ENV=production
+# Wire your deployment entrypoint bootstrapping createHomeSyncWorker + createSyncOpsServer.
+ExecStart=/usr/bin/node apps/sync-worker/dist/main.js
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

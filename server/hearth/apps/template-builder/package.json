@@ -1,0 +1,35 @@
+{
+  "name": "@hearth/template-builder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone Hearth Template Studio builder & sealer service (owner_only by default).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.0",
+    "@fastify/cors": "^10.0.0",
+    "@fastify/helmet": "^13.0.0",
+    "@hearth/strata-client": "workspace:*",
+    "@ide/contracts": "workspace:*",
+    "@ide/database": "workspace:*",
+    "@prisma/client": "^6.2.0",
+    "fastify": "^5.2.0",
+    "pino": "^9.5.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  }
+}

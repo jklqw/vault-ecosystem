@@ -1,0 +1,31 @@
+{
+  "name": "@hearth/sync-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Two-way Home Sync worker bridging Drive sandbox_home and Strata Home API.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hearth/strata-client": "workspace:*",
+    "@ide/database": "workspace:*",
+    "ioredis": "^5.4.0",
+    "pino": "^9.5.0",
+    "zod": "^3.24.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

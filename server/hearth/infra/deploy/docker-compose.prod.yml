@@ -1,0 +1,324 @@
+name: hearth-prod
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - hearth-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      - --maxmemory
+      - 512mb
+      - --maxmemory-policy
+      - noeviction
+      - --appendonly
+      - "yes"
+    volumes:
+      - redis-data:/data
+    networks:
+      - hearth-internal
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  api:
+    image: ${HEARTH_API_IMAGE:-hearth/api:0.1.0}
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
+      API_HOST: 0.0.0.0
+      API_PORT: 3001
+      API_PUBLIC_URL: ${API_PUBLIC_URL:?API_PUBLIC_URL is required}
+      WEB_ORIGIN: ${WEB_ORIGIN:?WEB_ORIGIN is required}
+      PREVIEW_DOMAIN: ${PREVIEW_DOMAIN:?PREVIEW_DOMAIN is required}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
+      RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:?RUNNER_SHARED_SECRET is required}
+      WORKSPACE_STORAGE_ROOT: /var/lib/hearth/workspaces
+      STRATA_BASE_URL: ${STRATA_BASE_URL:-}
+      STRATA_SOCKET_PATH: ${STRATA_SOCKET_PATH:-}
+      STRATA_TOKEN_FILE: ${STRATA_TOKEN_FILE:-}
+      STRATA_REQUEST_TIMEOUT_MS: ${STRATA_REQUEST_TIMEOUT_MS:-10000}
+      STRATA_CONTRACT_TOKEN: ${STRATA_CONTRACT_TOKEN:?STRATA_CONTRACT_TOKEN is required}
+      STRATA_HOOK_SECRET: ${STRATA_HOOK_SECRET:?STRATA_HOOK_SECRET is required}
+      DRIVE_API_URL: ${DRIVE_API_URL:?DRIVE_API_URL is required}
+      DRIVE_SERVICE_TOKEN: ${DRIVE_SERVICE_TOKEN:?DRIVE_SERVICE_TOKEN is required}
+      ADMIN_USER_IDS: ${ADMIN_USER_IDS:-}
+      HEARTH_MUTATION_RATE_LIMIT_MAX: ${HEARTH_MUTATION_RATE_LIMIT_MAX:-60}
+      HEARTH_MUTATION_RATE_LIMIT_WINDOW_MS: ${HEARTH_MUTATION_RATE_LIMIT_WINDOW_MS:-60000}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    volumes:
+      - workspace-data:/var/lib/hearth/workspaces
+      - ${STRATA_SOCKET_DIR:-/run/strata}:/run/strata:ro
+    ports:
+      - "127.0.0.1:3001:3001"
+    networks:
+      - hearth-internal
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  web:
+    image: ${HEARTH_WEB_IMAGE:-hearth/web:0.1.0}
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      NEXT_PUBLIC_API_URL: ${API_PUBLIC_URL:?API_PUBLIC_URL is required}
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - hearth-internal
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  sync-worker:
+    image: ${HEARTH_SYNC_WORKER_IMAGE:-hearth/sync-worker:0.1.0}
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
+      STRATA_BASE_URL: ${STRATA_BASE_URL:-}
+      STRATA_SOCKET_PATH: ${STRATA_SOCKET_PATH:-}
+      STRATA_TOKEN_FILE: ${STRATA_TOKEN_FILE:-}
+      DRIVE_API_URL: ${DRIVE_API_URL:?DRIVE_API_URL is required}
+      DRIVE_SERVICE_TOKEN: ${DRIVE_SERVICE_TOKEN:?DRIVE_SERVICE_TOKEN is required}
+      SYNC_WORKER_OPS_PORT: 3004
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    volumes:
+      - ${STRATA_SOCKET_DIR:-/run/strata}:/run/strata:ro
+    networks:
+      - hearth-internal
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3004/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  ssh-gateway:
+    image: ${HEARTH_SSH_GATEWAY_IMAGE:-hearth/ssh-gateway:0.1.0}
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SSH_GATEWAY_HOST: 0.0.0.0
+      SSH_GATEWAY_PORT: 2222
+      SSH_GATEWAY_OPS_PORT: 3005
+      API_PUBLIC_URL: http://api:3001
+      STRATA_BASE_URL: ${STRATA_BASE_URL:-}
+      STRATA_SOCKET_PATH: ${STRATA_SOCKET_PATH:-}
+      STRATA_TOKEN_FILE: ${STRATA_TOKEN_FILE:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    volumes:
+      - ${STRATA_SOCKET_DIR:-/run/strata}:/run/strata:ro
+    ports:
+      - "${SSH_GATEWAY_BIND:-0.0.0.0:2222}:2222"
+    networks:
+      - hearth-internal
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3005/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  port-proxy:
+    image: ${HEARTH_PORT_PROXY_IMAGE:-hearth/port-proxy:0.1.0}
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      PORT_PROXY_HOST: 0.0.0.0
+      PORT_PROXY_PORT: 3003
+      PORT_PROXY_OPS_PORT: 3006
+      API_PUBLIC_URL: http://api:3001
+      PREVIEW_DOMAIN: ${PREVIEW_DOMAIN:?PREVIEW_DOMAIN is required}
+      STRATA_BASE_URL: ${STRATA_BASE_URL:-}
+      STRATA_SOCKET_PATH: ${STRATA_SOCKET_PATH:-}
+      STRATA_TOKEN_FILE: ${STRATA_TOKEN_FILE:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    volumes:
+      - ${STRATA_SOCKET_DIR:-/run/strata}:/run/strata:ro
+    ports:
+      - "127.0.0.1:3003:3003"
+    networks:
+      - hearth-internal
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3006/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  template-builder:
+    image: ${HEARTH_TEMPLATE_BUILDER_IMAGE:-hearth/template-builder:0.1.0}
+    profiles:
+      - template-builder
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
+      WEB_ORIGIN: ${WEB_ORIGIN:?WEB_ORIGIN is required}
+      TEMPLATE_BUILDER_ENABLED: ${TEMPLATE_BUILDER_ENABLED:-true}
+      TEMPLATE_BUILDER_ACCESS: ${TEMPLATE_BUILDER_ACCESS:-owner_only}
+      TEMPLATE_BUILDER_HOST: 0.0.0.0
+      TEMPLATE_BUILDER_PORT: 4100
+      STRATA_BASE_URL: ${STRATA_BASE_URL:-}
+      STRATA_SOCKET_PATH: ${STRATA_SOCKET_PATH:-}
+      STRATA_TOKEN_FILE: ${STRATA_TOKEN_FILE:-}
+      MAX_CONCURRENT_BUILDS_PER_USER: ${MAX_CONCURRENT_BUILDS_PER_USER:-1}
+      MAX_CONCURRENT_BUILDS_GLOBAL: ${MAX_CONCURRENT_BUILDS_GLOBAL:-3}
+      TEMPLATE_BUILDER_DEFAULT_TTL_MINUTES: ${TEMPLATE_BUILDER_DEFAULT_TTL_MINUTES:-60}
+      TEMPLATE_BUILDER_RATE_LIMIT_MAX: ${TEMPLATE_BUILDER_RATE_LIMIT_MAX:-20}
+      TEMPLATE_BUILDER_RATE_LIMIT_WINDOW_MS: ${TEMPLATE_BUILDER_RATE_LIMIT_WINDOW_MS:-60000}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    volumes:
+      - ${STRATA_SOCKET_DIR:-/run/strata}:/run/strata:ro
+    ports:
+      - "127.0.0.1:4100:4100"
+    networks:
+      - hearth-internal
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:4100/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  caddy:
+    image: caddy:2-alpine
+    profiles:
+      - proxy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HEARTH_DOMAIN: ${HEARTH_DOMAIN:?HEARTH_DOMAIN is required}
+      PREVIEW_DOMAIN: ${PREVIEW_DOMAIN:?PREVIEW_DOMAIN is required}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - hearth-internal
+
+networks:
+  hearth-internal:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  redis-data:
+  workspace-data:
+  caddy-data:
+  caddy-config:

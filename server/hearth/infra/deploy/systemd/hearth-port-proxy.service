@@ -1,0 +1,33 @@
+[Unit]
+Description=Hearth Preview Port Proxy (private-by-default HTTP/WS)
+After=network-online.target hearth-api.service stratad.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hearth
+Group=hearth
+WorkingDirectory=/opt/hearth
+EnvironmentFile=/etc/hearth/hearth.env
+Environment=NODE_ENV=production
+# Wire your deployment entrypoint bootstrapping createPortProxyServer + createProxyOpsServer.
+ExecStart=/usr/bin/node apps/port-proxy/dist/main.js
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

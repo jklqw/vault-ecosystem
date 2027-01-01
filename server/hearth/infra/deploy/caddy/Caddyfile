@@ -1,0 +1,111 @@
+# Hearth Production Reverse Proxy (Caddyfile)
+#
+# Enforces strict origin separation between:
+#   1. Control plane: {$HEARTH_DOMAIN} (e.g. hearth.example.com)
+#   2. Wildcard preview apps: *.{$PREVIEW_DOMAIN} (e.g. *.preview.example.com)
+#
+# IMPORTANT: {$PREVIEW_DOMAIN} MUST be a separate registrable domain (or
+# Public Suffix List domain) from {$HEARTH_DOMAIN} so user sandbox code can
+# never share parent cookies with the Hearth control plane.
+
+{$HEARTH_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Cross-Origin-Opener-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	# Never expose internal Strata contract, lifecycle hooks, Prometheus scrape, or
+	# standalone template-builder endpoints on the main public edge. Route those
+	# over private network / mTLS (or an IP-allowlisted Template Studio block) only.
+	@internal_only path /internal/* /v1/blobs* /v1/keys:derive /metrics /api/v1/template-builder/*
+	respond @internal_only 403
+
+	# Optional edge IP restriction for admin UI, admin API (H061), and /template-studio (H070).
+	# Uncomment and replace with your operator VPN / bastion CIDRs in production.
+	# Also set ADMIN_ALLOWED_CIDRS and ADMIN_TRUST_PROXY_HEADERS=true in apps/api.
+	# @admin_blocked {
+	#   path /admin* /api/v1/admin/* /template-studio*
+	#   not remote_ip 10.0.0.0/8 192.168.0.0/16 127.0.0.1/32
+	# }
+	# respond @admin_blocked 403
+
+	# Public health/readiness probes (optional: restrict /readyz by IP allowlist).
+	handle /healthz {
+		reverse_proxy 127.0.0.1:3001
+	}
+	handle /readyz {
+		reverse_proxy 127.0.0.1:3001
+	}
+
+	# Hearth API (includes WebSocket upgrades for /api/v1/sandboxes/*/terminals/stream).
+	handle /api/* {
+		reverse_proxy 127.0.0.1:3001 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Next.js 15 web frontend.
+	handle {
+		reverse_proxy 127.0.0.1:3000 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+}
+
+*.{$PREVIEW_DOMAIN} {
+	# Wildcard TLS requires a DNS-01 challenge plugin configured in Caddy:
+	# tls {
+	#   dns <provider> {env.DNS_API_TOKEN}
+	# }
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	reverse_proxy 127.0.0.1:3003 {
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
+
+# Optional dedicated origin for Template Studio / standalone template-builder (H067).
+# Default-closed: do NOT enable publicly without VPN / bastion IP allowlisting and
+# keeping TEMPLATE_BUILDER_ACCESS=owner_only (or explicitly opting into admin_only).
+# {$TEMPLATE_BUILDER_DOMAIN} {
+# 	encode zstd gzip
+#
+# 	header {
+# 		X-Content-Type-Options "nosniff"
+# 		X-Frame-Options "DENY"
+# 		Referrer-Policy "no-referrer"
+# 		Cache-Control "no-store"
+# 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+# 		-Server
+# 	}
+#
+# 	@template_builder_blocked {
+# 		not remote_ip 10.0.0.0/8 192.168.0.0/16 127.0.0.1/32
+# 	}
+# 	respond @template_builder_blocked 403
+#
+# 	handle /api/v1/template-builder/* {
+# 		reverse_proxy 127.0.0.1:4100 {
+# 			header_up X-Real-IP {remote_host}
+# 			header_up X-Forwarded-Proto {scheme}
+# 		}
+# 	}
+#
+# 	respond 404
+# }

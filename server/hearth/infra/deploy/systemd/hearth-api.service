@@ -1,0 +1,35 @@
+[Unit]
+Description=Hearth API Server (Fastify control plane)
+After=network-online.target postgresql.service redis-server.service stratad.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hearth
+Group=hearth
+WorkingDirectory=/opt/hearth
+EnvironmentFile=/etc/hearth/hearth.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node apps/api/dist/index.js
+Restart=on-failure
+RestartSec=3
+
+# Hardening (zero Docker socket access)
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+StateDirectory=hearth
+ReadWritePaths=/var/lib/hearth
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target
