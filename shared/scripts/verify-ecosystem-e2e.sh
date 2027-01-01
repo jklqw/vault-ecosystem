@@ -1,6 +1,22 @@
 #!/usr/bin/env bash
 # Reproducible Cross-Platform KAT & Live E2E Verification Suite (`vault-ecosystem`)
+# Usage: ./shared/scripts/verify-ecosystem-e2e.sh [--offline]
+#   --offline / GRADLE_OFFLINE=1  Run Gradle in offline mode (defaults to online for CI).
 set -euo pipefail
+
+GRADLE_OFFLINE="${GRADLE_OFFLINE:-0}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --offline) GRADLE_OFFLINE=1; shift ;;
+    *) echo "Usage: $0 [--offline]" >&2; exit 2 ;;
+  esac
+done
+
+GRADLE_ARGS=(testDebugUnitTest)
+if [[ "${GRADLE_OFFLINE}" == "1" ]]; then
+  GRADLE_ARGS+=(--offline)
+fi
+GRADLE_ARGS+=(--tests ir.jklqw.vaultsync.PqcKatTest)
 
 MONO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEFAULT_VENV_DIR="${MONO_ROOT}/server/drive/backend/.venv"
@@ -39,7 +55,11 @@ echo "--> [2/4] TypeScript (server/packages/ecosystem-pqc-ts)"
 (cd "${MONO_ROOT}/server/packages/ecosystem-pqc-ts" && pnpm exec vitest run tests/kat.test.ts)
 
 echo "--> [3/4] Kotlin JVM (android/vault-sync-android)"
-(cd "${MONO_ROOT}/android/vault-sync-android" && ./gradlew testDebugUnitTest --offline --tests ir.jklqw.vaultsync.PqcKatTest)
+if [[ ! -f "${MONO_ROOT}/android/vault-sync-android/local.properties" && -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]]; then
+  echo "ERROR: Neither local.properties nor ANDROID_HOME/ANDROID_SDK_ROOT is set." >&2
+  exit 1
+fi
+(cd "${MONO_ROOT}/android/vault-sync-android" && ./gradlew "${GRADLE_ARGS[@]}")
 
 echo "--> [4/4] Go (server/strata STRB v3 + Python independent KAT verifier)"
 (cd "${MONO_ROOT}/server/strata" && go test -v ./internal/crypto/... -run TestSTRBV3MatchesEcosystemPQCKATVectors && "${DRIVE_VENV_PY}" ./scripts/verify-crypto-vectors.py)

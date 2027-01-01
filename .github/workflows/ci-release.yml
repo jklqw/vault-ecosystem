@@ -15,8 +15,11 @@ env:
   NODE_VERSION: "22"
   PYTHON_VERSION: "3.14"
   GO_VERSION: "1.27.5"
+  GOTOOLCHAIN: auto
   JAVA_VERSION: "17"
   PNPM_VERSION: "10.34.9"
+  ANDROID_COMPILE_SDK: "37.0"
+  ANDROID_BUILD_TOOLS: "36.0.0"
 
 jobs:
   verify-ecosystem:
@@ -58,6 +61,22 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Android SDK platform & build-tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -n "${SDKMANAGER}" ]]; then
+            yes | "${SDKMANAGER}" --licenses >/dev/null || true
+            "${SDKMANAGER}" "platforms;android-${ANDROID_COMPILE_SDK}" "build-tools;${ANDROID_BUILD_TOOLS}" >/dev/null
+          else
+            echo "::warning::sdkmanager not found under ${SDK_ROOT}/cmdline-tools; relying on preinstalled SDK."
+          fi
 
       - name: Set up Python venv for Drive & pqc-vault
         run: |
@@ -174,6 +193,22 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Android SDK platform & build-tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -n "${SDKMANAGER}" ]]; then
+            yes | "${SDKMANAGER}" --licenses >/dev/null || true
+            "${SDKMANAGER}" "platforms;android-${ANDROID_COMPILE_SDK}" "build-tools;${ANDROID_BUILD_TOOLS}" >/dev/null
+          else
+            echo "::warning::sdkmanager not found under ${SDK_ROOT}/cmdline-tools; relying on preinstalled SDK."
+          fi
 
       - name: Decode optional release keystore (PKCS12)
         id: ks
