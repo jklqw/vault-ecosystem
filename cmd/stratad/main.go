@@ -908,9 +908,11 @@ func initBlobStore(cfg *config.Config) (blobstore.BlobStore, func() error, error
 		return ls, ls.Close, nil
 	case "http":
 		hc, err := blobstore.NewHTTP(blobstore.HTTPConfig{
-			URL:       cfg.BlobStore.HTTP.URL,
-			TokenFile: cfg.BlobStore.HTTP.TokenFile,
-			CA:        cfg.BlobStore.HTTP.CA,
+			URL:        cfg.BlobStore.HTTP.URL,
+			TokenFile:  cfg.BlobStore.HTTP.TokenFile,
+			CA:         cfg.BlobStore.HTTP.CA,
+			ClientCert: cfg.BlobStore.HTTP.ClientCert,
+			ClientKey:  cfg.BlobStore.HTTP.ClientKey,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -947,9 +949,11 @@ func (l *lazyKeyProvider) Get() (keys.KeyProvider, error) {
 		return lp, nil
 	case "http":
 		hp, err := keys.NewHTTPProvider(keys.HTTPConfig{
-			URL:       l.cfg.Keys.HTTP.URL,
-			TokenFile: l.cfg.Keys.HTTP.TokenFile,
-			CA:        l.cfg.Keys.HTTP.CA,
+			URL:        l.cfg.Keys.HTTP.URL,
+			TokenFile:  l.cfg.Keys.HTTP.TokenFile,
+			CA:         l.cfg.Keys.HTTP.CA,
+			ClientCert: l.cfg.Keys.HTTP.ClientCert,
+			ClientKey:  l.cfg.Keys.HTTP.ClientKey,
 		})
 		if err != nil {
 			return nil, err

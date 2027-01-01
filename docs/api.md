@@ -17,7 +17,7 @@ The normative machine-readable specification is [`api/openapi.yaml`](../api/open
 - **Idempotency:** Supported via `Idempotency-Key` header on `POST` job endpoints.
 - **Async jobs:** Long operations return `202 Accepted` with `{ "job_id": "..." }`.
 
-## Endpoints (49 Paths)
+## Endpoints (50 Paths)
 
 ### Host, Events, Jobs & Ops
 - `GET /healthz`, `GET /readyz`
@@ -39,6 +39,7 @@ The normative machine-readable specification is [`api/openapi.yaml`](../api/open
 - `GET /v1/sandboxes`, `POST /v1/sandboxes`
 - `GET /v1/sandboxes/{id}`, `PATCH /v1/sandboxes/{id}`, `DELETE /v1/sandboxes/{id}?purge=true`
 - `POST /v1/sandboxes/{id}:start|stop|restart|pause|resume|evict|hydrate|clone|rebase`
+- `POST /v1/sandboxes/{id}/commit-template`
 
 ### Exec, Terminal, Ports, Logs & Diff
 - `POST /v1/sandboxes/{id}/exec` (NDJSON/SSE streamed)

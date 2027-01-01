@@ -235,9 +235,10 @@ func BuildServerTLSConfig(certFile, keyFile, clientCAFile string) (*tls.Config, 
 		return nil, fmt.Errorf("load server TLS keypair: %w", err)
 	}
 	tlsCfg := &tls.Config{
-		Certificates: []tls.Certificate{cert},
-		MinVersion:   tls.VersionTLS12,
-		ClientAuth:   tls.NoClientCert,
+		Certificates:     []tls.Certificate{cert},
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519},
+		ClientAuth:       tls.NoClientCert,
 	}
 	if strings.TrimSpace(clientCAFile) != "" {
 		caPEM, err := os.ReadFile(filepath.Clean(clientCAFile))

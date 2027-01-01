@@ -580,7 +580,7 @@ func TestHTTPDefenseRedirectsOversizeSlowLorisAndTLSCA(t *testing.T) {
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		}
 	}))
-	httpsSrv.TLS = &tls.Config{Certificates: []tls.Certificate{tlsCert}, MinVersion: tls.VersionTLS12}
+	httpsSrv.TLS = &tls.Config{Certificates: []tls.Certificate{tlsCert}, MinVersion: tls.VersionTLS13}
 	httpsSrv.StartTLS()
 	defer httpsSrv.Close()
 

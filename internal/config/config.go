@@ -185,9 +185,11 @@ type LocalFSBlobStoreConfig struct {
 
 // HTTPBlobStoreConfig configures remote HTTP blob storage.
 type HTTPBlobStoreConfig struct {
-	URL       string `yaml:"url" json:"url"`
-	TokenFile string `yaml:"token_file" json:"token_file"`
-	CA        string `yaml:"ca" json:"ca"`
+	URL        string `yaml:"url" json:"url"`
+	TokenFile  string `yaml:"token_file" json:"token_file"`
+	CA         string `yaml:"ca" json:"ca"`
+	ClientCert string `yaml:"client_cert" json:"client_cert"`
+	ClientKey  string `yaml:"client_key" json:"client_key"`
 }
 
 // KeysConfig configures per-owner encryption key derivation (Appendix A.2, ADR-0007).
@@ -204,9 +206,11 @@ type LocalKeysConfig struct {
 
 // HTTPKeysConfig configures a remote Hearth key provider endpoint.
 type HTTPKeysConfig struct {
-	URL       string `yaml:"url" json:"url"`
-	TokenFile string `yaml:"token_file" json:"token_file"`
-	CA        string `yaml:"ca" json:"ca"`
+	URL        string `yaml:"url" json:"url"`
+	TokenFile  string `yaml:"token_file" json:"token_file"`
+	CA         string `yaml:"ca" json:"ca"`
+	ClientCert string `yaml:"client_cert" json:"client_cert"`
+	ClientKey  string `yaml:"client_key" json:"client_key"`
 }
 
 // CryptoConfig configures checkpoint encryption cipher selection (ADR-0006).

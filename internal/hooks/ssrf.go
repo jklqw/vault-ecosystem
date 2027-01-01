@@ -153,7 +153,8 @@ func NewPolicy(opts PolicyOptions) (*Policy, error) {
 	}
 
 	tlsCfg := &tls.Config{
-		MinVersion: tls.VersionTLS12,
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519},
 	}
 	if strings.TrimSpace(opts.CAFile) != "" {
 		pemBytes, err := os.ReadFile(opts.CAFile) // #nosec G304 -- operator-configured hooks.ca_file path

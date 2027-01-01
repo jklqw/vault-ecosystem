@@ -642,7 +642,7 @@ func TestHTTPProviderMTLSRedirectTimeoutAndRace(t *testing.T) {
 		})
 	}))
 	srv.TLS = &tls.Config{
-		MinVersion: tls.VersionTLS12,
+		MinVersion: tls.VersionTLS13,
 		ClientCAs:  caPool,
 		ClientAuth: tls.RequireAndVerifyClientCert,
 		Certificates: []tls.Certificate{{

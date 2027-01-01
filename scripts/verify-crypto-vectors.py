@@ -8,13 +8,18 @@ sharing any Go code.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import pathlib
 import struct
 import sys
 
 import cryptography
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 BLOB_MAGIC = b"STRB"
 FORMAT_VERSION = 2
@@ -84,6 +89,66 @@ def build_aad(owner_id: str, chunk_id: str, version: int, cipher_id: int, key_id
     )
 
 
+def _b64u_dec(value: str) -> bytes:
+    pad = "=" * ((4 - len(value) % 4) % 4)
+    return base64.urlsafe_b64decode((value + pad).encode("ascii"))
+
+
+def verify_ecosystem_hybrid_pqc_kat(repo_root: pathlib.Path) -> None:
+    kat_path = repo_root.parent / "shared" / "pqc-kat-vectors.json"
+    if not kat_path.exists():
+        raise AssertionError(f"missing ecosystem KAT oracle: {kat_path}")
+    kat = json.loads(kat_path.read_text(encoding="utf-8"))
+    ue = kat["keys"]["user_enc"]
+    mm = kat["hybrid_kem_pqcv_v1"]["message_mode"]
+
+    x_priv = X25519PrivateKey.from_private_bytes(_b64u_dec(ue["x25519_priv_b64u"]))
+    x_pub = x_priv.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    want_x_pub = _b64u_dec(ue["x25519_pub_b64u"])
+    if x_pub != want_x_pub:
+        raise AssertionError("KAT user_enc x25519 pubkey mismatch")
+
+    ml_pub = _b64u_dec(ue["ml_kem_1024_pub_b64u"])
+    want_kid = ue["kid"]
+    kid_hash = hashlib.sha3_256(
+        b"enc:" + struct.pack(">I", len(x_pub)) + x_pub + struct.pack(">I", len(ml_pub)) + ml_pub
+    ).hexdigest()[:16]
+    if kid_hash != want_kid:
+        raise AssertionError(f"KAT enc kid mismatch: got {kid_hash} want {want_kid}")
+
+    eph_pub = _b64u_dec(mm["eph_x25519_pub_b64u"])
+    ss_x = x_priv.exchange(X25519PublicKey.from_public_bytes(eph_pub))
+    if ss_x != _b64u_dec(mm["ss_x25519_b64u"]):
+        raise AssertionError("KAT ss_x25519 mismatch")
+
+    ml_ct = _b64u_dec(mm["ml_kem_1024_ct_b64u"])
+    ss_m = _b64u_dec(mm["ss_ml_kem_1024_b64u"])
+    salt = _b64u_dec(mm["salt_b64u"])
+    nonce = _b64u_dec(mm["nonce_b64u"])
+    info = (
+        b"PQC-VAULT-v1-HYBRID-KEM"
+        + eph_pub
+        + x_pub
+        + hashlib.sha3_256(ml_ct).digest()
+        + hashlib.sha3_256(ml_pub).digest()
+    )
+    sym_key = HKDF(algorithm=hashes.SHA3_256(), length=32, salt=salt, info=info).derive(ss_m + ss_x)
+    if sym_key != _b64u_dec(mm["sym_key_b64u"]):
+        raise AssertionError("KAT hybrid KEM combiner sym_key mismatch")
+
+    env = _b64u_dec(mm["envelope_b64u"])
+    assert env[:6] == b"PQCV\x01\x01", "unexpected PQCV v1 header"
+    kem_ct_len = struct.unpack(">H", env[82:84])[0]
+    hdr = env[: 84 + kem_ct_len]
+    ct = env[84 + kem_ct_len :]
+    aad = hdr + mm["aad_utf8"].encode("utf-8")
+    pt = AESGCM(sym_key).decrypt(nonce, ct, aad)
+    if pt != mm["plaintext_utf8"].encode("utf-8"):
+        raise AssertionError("KAT PQCV v1 message_mode plaintext mismatch")
+
+
 def main() -> int:
     repo_root = pathlib.Path(__file__).resolve().parent.parent
     vec_path = repo_root / "internal" / "crypto" / "testdata" / "vectors.json"
@@ -128,8 +193,9 @@ def main() -> int:
         if dec != pt:
             raise AssertionError(f"{name}: decrypted plaintext mismatch")
 
+    verify_ecosystem_hybrid_pqc_kat(repo_root)
     print(
-        f"OK: verified {len(vectors)} STRB v2 test vectors independently "
+        f"OK: verified {len(vectors)} STRB v2 test vectors + ecosystem Hybrid PQC KAT oracle "
         f"(python {sys.version.split()[0]}, cryptography {cryptography.__version__})"
     )
     return 0

@@ -126,7 +126,8 @@ func NewHTTPProvider(cfg HTTPConfig) (*HTTPProvider, error) {
 	}
 
 	tlsCfg := &tls.Config{
-		MinVersion: tls.VersionTLS12,
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519},
 	}
 	if cfg.CA != "" || len(cfg.CAPEM) > 0 {
 		pool := x509.NewCertPool()

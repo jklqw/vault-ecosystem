@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -105,7 +107,8 @@ func NewHTTP(cfg HTTPConfig) (*HTTPClient, error) {
 	}
 
 	tlsCfg := &tls.Config{
-		MinVersion: tls.VersionTLS12,
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519},
 	}
 	if cfg.CA != "" || len(cfg.CAPEM) > 0 {
 		pool := x509.NewCertPool()
@@ -335,6 +338,12 @@ func (c *HTTPClient) Put(ctx context.Context, owner, id string, r io.Reader, siz
 		return fmt.Errorf("%w: %w: size %d exceeds %d", ErrFatal, ErrTooLarge, size, MaxBlobSizeBytes)
 	}
 
+	var ciphertextSHA256 string
+	if size == 0 {
+		sum := sha256.Sum256(nil)
+		ciphertextSHA256 = hex.EncodeToString(sum[:])
+	}
+
 	seeker, isSeekable := r.(io.Seeker)
 	var startOffset int64
 	if isSeekable {
@@ -343,6 +352,19 @@ func (c *HTTPClient) Put(ctx context.Context, owner, id string, r io.Reader, siz
 			isSeekable = false
 		} else {
 			startOffset = off
+			if size > 0 {
+				h := sha256.New()
+				if n, hashErr := io.CopyN(h, r, size); hashErr != nil {
+					if errors.Is(hashErr, io.EOF) || errors.Is(hashErr, io.ErrUnexpectedEOF) {
+						return fmt.Errorf("%w: %w: short stream (%d < %d)", ErrFatal, ErrInvalidInput, n, size)
+					}
+					return fmt.Errorf("%w: hash stream: %w", ErrFatal, hashErr)
+				}
+				if _, seekBackErr := seeker.Seek(startOffset, io.SeekStart); seekBackErr != nil {
+					return fmt.Errorf("%w: rewind stream after hash: %w", ErrFatal, seekBackErr)
+				}
+				ciphertextSHA256 = hex.EncodeToString(h.Sum(nil))
+			}
 		}
 	}
 
@@ -371,6 +393,9 @@ func (c *HTTPClient) Put(ctx context.Context, owner, id string, r io.Reader, siz
 		}
 		req.ContentLength = size
 		req.Header.Set("Content-Type", "application/octet-stream")
+		if ciphertextSHA256 != "" {
+			req.Header.Set("X-Ciphertext-SHA256", ciphertextSHA256)
+		}
 
 		resp, doErr := c.client.Do(req)
 		if doErr != nil {

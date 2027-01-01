@@ -106,7 +106,7 @@ func TestMTLSTCPAuthentication(t *testing.T) {
 	// 1. No client certificate -> rejected by mTLS handshake.
 	noCertClient := &http.Client{
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{RootCAs: caPool, MinVersion: tls.VersionTLS12},
+			TLSClientConfig: &tls.Config{RootCAs: caPool, MinVersion: tls.VersionTLS13},
 		},
 	}
 	if resp, err := doGet(t, noCertClient, "https://"+port+"/healthz"); err == nil {
@@ -124,7 +124,7 @@ func TestMTLSTCPAuthentication(t *testing.T) {
 			TLSClientConfig: &tls.Config{
 				RootCAs:      caPool,
 				Certificates: []tls.Certificate{rogueCert},
-				MinVersion:   tls.VersionTLS12,
+				MinVersion:   tls.VersionTLS13,
 			},
 		},
 	}
@@ -143,7 +143,7 @@ func TestMTLSTCPAuthentication(t *testing.T) {
 			TLSClientConfig: &tls.Config{
 				RootCAs:      caPool,
 				Certificates: []tls.Certificate{goodCert},
-				MinVersion:   tls.VersionTLS12,
+				MinVersion:   tls.VersionTLS13,
 			},
 		},
 	}
@@ -198,7 +198,7 @@ func TestBearerTokenAuthAndRequestSizeCaps(t *testing.T) {
 	caPool.AppendCertsFromPEM(caPEM)
 	client := &http.Client{
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{RootCAs: caPool, MinVersion: tls.VersionTLS12},
+			TLSClientConfig: &tls.Config{RootCAs: caPool, MinVersion: tls.VersionTLS13},
 		},
 	}
 

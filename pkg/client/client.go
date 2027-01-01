@@ -201,7 +201,8 @@ func parseUnixHost(host string) (string, bool) {
 
 func buildClientTLS(opts Options) (*tls.Config, error) {
 	tlsCfg := &tls.Config{
-		MinVersion: tls.VersionTLS12,
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519},
 	}
 	if strings.TrimSpace(opts.TLSCAFile) != "" {
 		caPEM, err := os.ReadFile(filepath.Clean(opts.TLSCAFile))
