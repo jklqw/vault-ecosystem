@@ -1,0 +1,36 @@
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+DRIVE_SERVER_SIGN_*
+
+# Android signing & local SDK config
+*.jks
+*.keystore
+keystore.properties
+release.properties
+local.properties
+
+# Release artifacts
+dist-release/
+
+# Dependencies, virtualenvs & build outputs
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+dist/
+build/
+.next/
+.gradle/
+.turbo/
+coverage/
+*.log
+replay_pid*.log
+.DS_Store
