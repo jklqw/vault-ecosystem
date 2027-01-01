@@ -595,11 +595,54 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         activityContext: android.content.Context,
         onError: (String) -> Unit = { reportError(it) }
     ) {
+        val authBound = manager.loadServerConfig().authBoundBiometric
         manager.biometricPasskeyStore.authenticateAndUnwrap(
             activityContext = activityContext,
+            authBound = authBound,
             onSuccess = { pass -> unlockVault(pass) },
             onError = onError
         )
+    }
+
+    fun syncRemoteVaultBootstrap(passphrase: String, recoveryKey: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.value = _state.value.copy(busy = true, errorMessage = null)
+            try {
+                val createdRecovery = manager.syncOrCreateRemoteBootstrap(passphrase, recoveryKey)
+                refreshAllInternal()
+                _state.value = _state.value.copy(
+                    busy = false,
+                    lockState = VaultLockState.UNLOCKED,
+                    statusMessage = if (createdRecovery != null) {
+                        "Remote v2 vault created! Save Recovery Key: $createdRecovery"
+                    } else {
+                        "Remote v2 Hybrid PQC vault unlocked from Drive."
+                    }
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(busy = false, errorMessage = "Bootstrap error: ${e.message}")
+            }
+        }
+    }
+
+    fun importBootstrapFromUri(uri: Uri, passphrase: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.value = _state.value.copy(busy = true, errorMessage = null)
+            try {
+                val text = getApplication<Application>().contentResolver.openInputStream(uri)?.use {
+                    String(it.readBytes(), Charsets.UTF_8)
+                } ?: throw IllegalStateException("Cannot read selected bootstrap file.")
+                val count = manager.importEncryptedBootstrapJson(text, passphrase)
+                refreshAllInternal()
+                _state.value = _state.value.copy(
+                    busy = false,
+                    lockState = VaultLockState.UNLOCKED,
+                    statusMessage = "Imported vault bootstrap ($count envelope(s))."
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(busy = false, errorMessage = "Import failed: ${e.message}")
+            }
+        }
     }
 
     fun onDeviceScreenLocked() {

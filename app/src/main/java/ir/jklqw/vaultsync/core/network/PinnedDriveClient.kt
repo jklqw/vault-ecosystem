@@ -1,6 +1,7 @@
 package ir.jklqw.vaultsync.core.network
 
 import android.content.Context
+import ir.jklqw.vaultsync.core.crypto.HybridPqCryptoEngine
 import ir.jklqw.vaultsync.core.crypto.ServerSignatureVerifier
 import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
 import ir.jklqw.vaultsync.core.model.BlobUploadDescriptor
@@ -50,6 +51,9 @@ interface DriveTransport {
         expectedEtag: String? = null
     ): String
     fun deleteBlob(blobId: String, expectedEtag: String? = null)
+    fun fetchServerPublicKeyJson(): String? = null
+    fun getVaultBootstrap(): Pair<String, String>? = null
+    fun putVaultBootstrap(bootstrapJson: String, expectedEtag: String? = null): String = ""
 }
 
 /**
@@ -210,15 +214,15 @@ class PinnedHttpsDriveTransport(
     }
 
     override fun getBlob(blobId: String): DriveBlobResult? {
-        val enc = URLEncoder.encode(blobId, "UTF-8")
-        val resp = execute("GET", "/api/v1/blobs/$enc", null, null, null)
+        val safePath = encodeBlobPathSegments(blobId)
+        val resp = execute("GET", "/api/v1/blobs/$safePath", null, null, null)
         if (resp.code == 404) return null
         if (resp.code !in 200..299) throw IllegalStateException("Drive getBlob failed (${resp.code})")
 
-        // Client-side integrity verification against server-declared hash header
+        // Client-side integrity verification against server-declared wire SHA-256 header
         if (resp.ciphertextSha256.isNotBlank()) {
-            val actualHash = ZeroKnowledgeCrypto.toHex(ZeroKnowledgeCrypto.sha256(resp.bytes))
-            if (!actualHash.equals(resp.ciphertextSha256, ignoreCase = true)) {
+            val actualHash = HybridPqCryptoEngine.sha256Hex(resp.bytes)
+            if (!HybridPqCryptoEngine.constantTimeEqualsAscii(actualHash, resp.ciphertextSha256.lowercase())) {
                 TrafficAuditLog.record(
                     "PINNED_CLIENT", blobId, "SHA256", TrafficVerdict.BLOCKED,
                     "Downloaded blob hash mismatch! Possible corruption or tampering."
@@ -241,8 +245,8 @@ class PinnedHttpsDriveTransport(
         descriptor: BlobUploadDescriptor,
         expectedEtag: String?
     ): String {
-        val enc = URLEncoder.encode(blobId, "UTF-8")
-        val resp = execute("PUT", "/api/v1/blobs/$enc", data, descriptor, expectedEtag)
+        val safePath = encodeBlobPathSegments(blobId)
+        val resp = execute("PUT", "/api/v1/blobs/$safePath", data, descriptor, expectedEtag)
         if (resp.code == 412) throw IllegalStateException("SYNC_CONFLICT: ETag mismatch on Drive.")
         if (resp.code == 400 || resp.code == 422) {
             throw SecurityException("HASH_MISMATCH: Drive rejected blob integrity hash (${resp.code}).")
@@ -252,20 +256,62 @@ class PinnedHttpsDriveTransport(
     }
 
     override fun deleteBlob(blobId: String, expectedEtag: String?) {
-        val enc = URLEncoder.encode(blobId, "UTF-8")
-        val resp = execute("DELETE", "/api/v1/blobs/$enc", null, null, expectedEtag)
+        val safePath = encodeBlobPathSegments(blobId)
+        val resp = execute("DELETE", "/api/v1/blobs/$safePath", null, null, expectedEtag)
         if (resp.code == 412) throw IllegalStateException("SYNC_CONFLICT: ETag mismatch on Drive.")
         if (resp.code !in 200..299 && resp.code != 404) {
             throw IllegalStateException("Drive deleteBlob failed (${resp.code})")
         }
     }
 
+    override fun fetchServerPublicKeyJson(): String? {
+        val resp = execute("GET", "/api/v1/vault/server-public-key", null, null, null)
+        if (resp.code !in 200..299) return null
+        return String(resp.bytes, StandardCharsets.UTF_8)
+    }
+
+    override fun getVaultBootstrap(): Pair<String, String>? {
+        val resp = execute("GET", "/api/v1/vault/bootstrap", null, null, null)
+        if (resp.code == 404) return null
+        if (resp.code !in 200..299) throw IllegalStateException("getVaultBootstrap failed (${resp.code})")
+        return String(resp.bytes, StandardCharsets.UTF_8) to resp.etag
+    }
+
+    override fun putVaultBootstrap(bootstrapJson: String, expectedEtag: String?): String {
+        val body = bootstrapJson.toByteArray(StandardCharsets.UTF_8)
+        val wireSha = HybridPqCryptoEngine.sha256Hex(body)
+        val resp = execute(
+            "PUT",
+            "/api/v1/vault/bootstrap",
+            body,
+            BlobUploadDescriptor(
+                dataType = "manifest",
+                blobKind = ir.jklqw.vaultsync.core.model.BlobKind.MANIFEST,
+                ciphertextSha256 = wireSha
+            ),
+            expectedEtag,
+            contentTypeOverride = "application/json"
+        )
+        if (resp.code == 412) throw IllegalStateException("SYNC_CONFLICT: ETag mismatch on bootstrap.")
+        if (resp.code == 400 || resp.code == 422) {
+            throw SecurityException("Bootstrap rejected (${resp.code})")
+        }
+        if (resp.code !in 200..299) throw IllegalStateException("putVaultBootstrap failed (${resp.code})")
+        return resp.etag
+    }
+
+    private fun encodeBlobPathSegments(blobId: String): String =
+        blobId.split("/").joinToString("/") { seg ->
+            URLEncoder.encode(seg, "UTF-8").replace("+", "%20")
+        }
+
     private fun execute(
         method: String,
         path: String,
         body: ByteArray?,
         descriptor: BlobUploadDescriptor?,
-        expectedEtag: String?
+        expectedEtag: String?,
+        contentTypeOverride: String? = null
     ): HttpResp {
         val cfg = configProvider()
         val url = URL("${cfg.driveBaseUrl.trimEnd('/')}$path")
@@ -316,7 +362,7 @@ class PinnedHttpsDriveTransport(
             }
             if (body != null) {
                 doOutput = true
-                setRequestProperty("Content-Type", "application/octet-stream")
+                setRequestProperty("Content-Type", contentTypeOverride ?: "application/octet-stream")
                 setFixedLengthStreamingMode(body.size)
             }
         }
@@ -348,9 +394,10 @@ class PinnedHttpsDriveTransport(
             val respType = conn.getHeaderField("X-Vault-Data-Type").orEmpty()
             val respSha = conn.getHeaderField("X-Ciphertext-SHA256").orEmpty()
 
-            if (cfg.serverPublicKeyBase64.isNotBlank()) {
+            val verifyKeyMaterial = cfg.serverSignPublicKeyJson.ifBlank { cfg.serverPublicKeyBase64 }
+            if (verifyKeyMaterial.isNotBlank()) {
                 val sigResult = ServerSignatureVerifier.verifyResponseSignature(
-                    publicKeyBase64 = cfg.serverPublicKeyBase64,
+                    publicKeyBase64 = verifyKeyMaterial,
                     algorithmHeader = conn.getHeaderField("X-Server-Alg"),
                     signatureBase64 = conn.getHeaderField("X-Server-Signature"),
                     timestampHeader = conn.getHeaderField("X-Server-Timestamp"),

@@ -180,6 +180,51 @@ class GallerySyncCollector(
         }.sortedByDescending { it.capturedAt }
     }
 
+    /**
+     * Fetches, SHA-256-verifies, decrypts, and reassembles a gallery asset's raw bytes.
+     * Supports both inline payloads (<= 1 MB) and chunked remote blobs (`gal/chunk_<sha24>_<idx>.enc`).
+     */
+    fun downloadGalleryAssetBytes(
+        assetId: String,
+        transport: ir.jklqw.vaultsync.core.network.DriveTransport
+    ): ByteArray? {
+        if (!crypto.isUnlocked) return null
+        val env = db.getEnvelope(SyncModule.GALLERY.namespace, assetId) ?: return null
+        val obj = crypto.decryptJsonEnvelope(SyncModule.GALLERY.domain, env)
+        val inline = if (obj.isNull("inlinePayloadBase64")) "" else obj.optString("inlinePayloadBase64", "")
+        if (inline.isNotBlank()) {
+            return runCatching {
+                ir.jklqw.vaultsync.core.crypto.HybridPqCryptoEngine.b64urlDecode(inline)
+            }.getOrElse { ZeroKnowledgeCrypto.fromBase64(inline) }
+        }
+        val chunksArr = obj.optJSONArray("chunkBlobIds") ?: return null
+        if (chunksArr.length() == 0) return null
+        val out = java.io.ByteArrayOutputStream()
+        for (i in 0 until chunksArr.length()) {
+            val chunkBlobId = chunksArr.getString(i)
+            val localChunkId = chunkBlobId.removePrefix("gal/chunk_").removeSuffix(".enc")
+            val chunkEnv = db.getEnvelope("gallery_chunk", localChunkId) ?: run {
+                val remote = transport.getBlob(chunkBlobId) ?: return null
+                val remoteEnv = ir.jklqw.vaultsync.core.model.EncryptedEnvelope.fromJson(
+                    JSONObject(String(remote.data, java.nio.charset.StandardCharsets.UTF_8))
+                )
+                db.putEnvelope(remoteEnv)
+                remoteEnv
+            }
+            val chunkPlain = crypto.decryptBytesEnvelope(SyncModule.GALLERY.domain, chunkEnv)
+            out.write(chunkPlain)
+        }
+        val assembled = out.toByteArray()
+        val expectedSha = obj.optString("sha256", "")
+        if (expectedSha.isNotBlank()) {
+            val actualSha = ir.jklqw.vaultsync.core.crypto.HybridPqCryptoEngine.sha256Hex(assembled)
+            if (!ir.jklqw.vaultsync.core.crypto.HybridPqCryptoEngine.constantTimeEqualsAscii(actualSha, expectedSha.lowercase())) {
+                throw SecurityException("GALLERY_ASSET_HASH_MISMATCH: Reassembled bytes corrupted for $assetId")
+            }
+        }
+        return assembled
+    }
+
     companion object {
         private const val INLINE_THRESHOLD_BYTES = 1024 * 1024 // 1 MB inline threshold
         private const val CHUNK_SIZE_BYTES = 1024 * 1024       // 1 MB encrypted chunk size

@@ -156,7 +156,10 @@ class VaultManager(private val context: Context) {
         db.setMeta(META_VAULT_ID, newVaultId)
         getOrCreateDeviceId()
         vaultId = newVaultId
-        if (serverConfigStore.load().biometricPasskeyEnabled) biometricPasskeyStore.savePassphrase(passphrase)
+        if (serverConfigStore.load().biometricPasskeyEnabled) {
+            biometricPasskeyStore.savePassphrase(passphrase)
+            biometricPasskeyStore.saveAuthBoundPassphrase(passphrase)
+        }
         touchActivity()
         SyncWorker.scheduleAutoSyncOnConnect(context)
     }
@@ -172,13 +175,56 @@ class VaultManager(private val context: Context) {
             val env = EncryptedEnvelope.fromJson(JSONObject(verifierRaw))
             vaultId = crypto.verifyPassphraseEnvelope(env)
             getOrCreateDeviceId()
-            if (serverConfigStore.load().biometricPasskeyEnabled) biometricPasskeyStore.savePassphrase(passphrase)
+            if (serverConfigStore.load().biometricPasskeyEnabled) {
+                biometricPasskeyStore.savePassphrase(passphrase)
+                biometricPasskeyStore.saveAuthBoundPassphrase(passphrase)
+            }
             touchActivity()
             SyncWorker.scheduleAutoSyncOnConnect(context)
         } catch (_: Exception) {
             crypto.lock()
             throw SecurityException("رمز عبور اشتباه است.")
         }
+    }
+
+    /**
+     * Fetches Drive's `/api/v1/vault/server-public-key` & `/api/v1/vault/bootstrap`:
+     * - If remote bootstrap exists, unlocks the shared v2 Hybrid PQC vault (passphrase or recovery key).
+     * - Otherwise creates a v2 bootstrap bundle and uploads it via PUT `/api/v1/vault/bootstrap`.
+     */
+    fun syncOrCreateRemoteBootstrap(passphrase: String, recoveryKey: String? = null): String? {
+        val transport = activeDriveTransport()
+        val cfg = serverConfigStore.load()
+        transport.fetchServerPublicKeyJson()?.let { pkJson ->
+            val parsed = ir.jklqw.vaultsync.core.crypto.ServerSignatureVerifier.parseServerPublicKeyJson(pkJson)
+            if (parsed != null) {
+                serverConfigStore.save(cfg.copy(serverSignPublicKeyJson = pkJson, serverKeyKid = parsed.kid))
+            }
+        }
+        val pqcEngine = crypto as? ir.jklqw.vaultsync.core.crypto.HybridPqCryptoEngine
+            ?: throw IllegalStateException("Remote v2 bootstrap requires HybridPqCryptoEngine.")
+
+        val remote = transport.getVaultBootstrap()
+        if (remote != null) {
+            val bootJson = JSONObject(remote.first)
+            if (!recoveryKey.isNullOrBlank()) {
+                pqcEngine.unlockWithBootstrapRecoveryKey(recoveryKey, bootJson)
+            } else {
+                pqcEngine.unlockWithBootstrapPassphrase(passphrase, bootJson)
+            }
+            vaultId = pqcEngine.currentVaultId
+            db.setMeta(META_VAULT_ID, vaultId.orEmpty())
+            getOrCreateDeviceId()
+            return null
+        }
+
+        val newVaultId = vaultId ?: db.getMeta(META_VAULT_ID) ?: "vault_${UUID.randomUUID()}"
+        val (bootJson, formattedRecovery) = pqcEngine.createBootstrapJson(newVaultId, passphrase)
+        transport.putVaultBootstrap(bootJson.toString())
+        vaultId = newVaultId
+        db.setMeta(META_VAULT_ID, newVaultId)
+        getOrCreateDeviceId()
+        return formattedRecovery
     }
 
     fun lock() {
@@ -307,6 +353,16 @@ class VaultManager(private val context: Context) {
     }
 
     fun importEncryptedBootstrapJson(jsonText: String, passphrase: String): Int {
+        val trimmed = jsonText.trim()
+        val pqcEngine = crypto as? ir.jklqw.vaultsync.core.crypto.HybridPqCryptoEngine
+        val rootObj = JSONObject(trimmed)
+        if (pqcEngine != null && rootObj.optInt("schemaVersion", 0) == 2 && rootObj.has("wrappedKeyBundle")) {
+            pqcEngine.unlockWithBootstrapPassphrase(passphrase, rootObj)
+            vaultId = pqcEngine.currentVaultId
+            db.setMeta(META_VAULT_ID, vaultId.orEmpty())
+            getOrCreateDeviceId()
+            return 0
+        }
         val imported = VaultBootstrapCodec.parseAndVerifyBundle(jsonText, passphrase, crypto)
         db.clearAll()
         db.setMeta(META_VAULT_ID, imported.vaultId)

@@ -204,27 +204,39 @@ data class ManifestEntry(
     val ciphertextSha256: String,
     val updatedAt: String,
     val rev: Int,
-    val deleted: Boolean
+    val deleted: Boolean,
+    val wireSha256: String = ciphertextSha256,
+    val keyId: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("recordId", recordId)
         .put("blobId", blobId)
         .put("dataType", dataType)
+        .put("wireSha256", wireSha256.ifBlank { ciphertextSha256 })
         .put("ciphertextSha256", ciphertextSha256)
         .put("updatedAt", updatedAt)
         .put("rev", rev)
         .put("deleted", deleted)
+        .apply {
+            if (keyId.isNotBlank()) put("keyId", keyId)
+        }
 
     companion object {
-        fun fromJson(obj: JSONObject): ManifestEntry = ManifestEntry(
-            recordId = obj.getString("recordId"),
-            blobId = obj.getString("blobId"),
-            dataType = obj.optString("dataType", "unknown"),
-            ciphertextSha256 = obj.optString("ciphertextSha256", ""),
-            updatedAt = obj.getString("updatedAt"),
-            rev = obj.getInt("rev"),
-            deleted = obj.optBoolean("deleted", false)
-        )
+        fun fromJson(obj: JSONObject): ManifestEntry {
+            val ctSha = obj.optString("ciphertextSha256", "")
+            val wireSha = obj.optString("wireSha256", ctSha)
+            return ManifestEntry(
+                recordId = obj.getString("recordId"),
+                blobId = obj.getString("blobId"),
+                dataType = obj.optString("dataType", "unknown"),
+                ciphertextSha256 = ctSha,
+                updatedAt = obj.getString("updatedAt"),
+                rev = obj.getInt("rev"),
+                deleted = obj.optBoolean("deleted", false),
+                wireSha256 = wireSha,
+                keyId = obj.optString("keyId", "")
+            )
+        }
     }
 }
 
@@ -367,7 +379,12 @@ data class CalendarVaultEntry(
     val allDay: Boolean,
     val startTime: String,
     val endTime: String,
-    val updatedAt: String
+    val updatedAt: String,
+    val kind: String = "event",
+    val completed: Boolean = false,
+    val priority: Int = 2,
+    val recurrenceJson: String? = null,
+    val memoirLinksJson: String? = null
 )
 
 data class SmsVaultEntry(

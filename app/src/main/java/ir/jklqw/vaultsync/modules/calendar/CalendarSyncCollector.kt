@@ -116,11 +116,41 @@ class CalendarSyncCollector(
                     allDay = o.optBoolean("allDay", false),
                     startTime = o.optString("startTime"),
                     endTime = o.optString("endTime"),
-                    updatedAt = o.optString("updatedAt")
+                    updatedAt = o.optString("updatedAt"),
+                    kind = "event",
+                    recurrenceJson = o.optJSONObject("recurrence")?.toString(),
+                    memoirLinksJson = o.optJSONArray("memoirLinks")?.toString()
                 )
             } catch (_: Exception) {
                 null
             }
         }.sortedByDescending { it.dayKey }
+    }
+
+    fun listEncryptedTasks(): List<CalendarVaultEntry> {
+        if (!crypto.isUnlocked) return emptyList()
+        return db.getEnvelopesByNamespace(SyncModule.CALENDAR.namespace).mapNotNull { env ->
+            try {
+                val o = crypto.decryptJsonEnvelope(SyncModule.CALENDAR.domain, env)
+                if (!o.isNull("deletedAt") && o.optString("deletedAt").isNotEmpty()) return@mapNotNull null
+                if (o.optString("kind") != "task") return@mapNotNull null
+                CalendarVaultEntry(
+                    id = o.getString("id"),
+                    title = o.optString("title"),
+                    description = o.optString("notes", o.optString("description")),
+                    dayKey = if (o.isNull("dayKey")) "" else o.optString("dayKey"),
+                    allDay = true,
+                    startTime = "",
+                    endTime = "",
+                    updatedAt = o.optString("updatedAt"),
+                    kind = "task",
+                    completed = o.optBoolean("completed", false),
+                    priority = o.optInt("priority", 2),
+                    memoirLinksJson = o.optJSONArray("memoirLinks")?.toString()
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }.sortedByDescending { it.updatedAt }
     }
 }

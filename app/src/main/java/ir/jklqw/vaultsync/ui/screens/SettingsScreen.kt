@@ -90,6 +90,8 @@ fun SettingsScreen(
     onSelectGalleryQuality: (GalleryQualityPreset) -> Unit,
     onToggleAppBypass: (String) -> Unit,
     onExportBootstrap: () -> Unit,
+    onImportBootstrap: () -> Unit = {},
+    onSyncRemoteBootstrap: (passphrase: String, recoveryKey: String?) -> Unit = { _, _ -> },
     onRequestPermissions: () -> Unit,
     onRequestDialerRole: () -> Unit,
     onRequestSmsRole: () -> Unit,
@@ -140,6 +142,7 @@ fun SettingsScreen(
     var accentPreset by remember(cfg) { mutableStateOf(VaultAccentPreset.fromStored(cfg.accentPreset)) }
     var nowBarEnabled by remember(cfg) { mutableStateOf(cfg.nowBarEnabled) }
     var edgePanelEnabled by remember(cfg) { mutableStateOf(cfg.edgePanelEnabled) }
+    var authBoundBiometric by remember(cfg) { mutableStateOf(cfg.authBoundBiometric) }
     var biometricPasskeyEnabled by remember(cfg) { mutableStateOf(cfg.biometricPasskeyEnabled) }
     var lockOnlyOnScreenOff by remember(cfg) { mutableStateOf(cfg.lockOnlyOnScreenOff) }
     var promoAlgo by remember(cfg) { mutableStateOf(AppPromotionAlgorithm.fromStored(cfg.appPromotionAlgorithm)) }
@@ -421,6 +424,23 @@ fun SettingsScreen(
                                         Text("Export .zkcal.json", maxLines = 1, fontSize = 12.sp)
                                     }
                                     OutlinedButton(
+                                        onClick = onImportBootstrap,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Import .zkcal.json", maxLines = 1, fontSize = 12.sp)
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    var showBootstrapDialog by remember { mutableStateOf(false) }
+                                    OutlinedButton(
+                                        onClick = { showBootstrapDialog = true },
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Drive v2 Bootstrap", maxLines = 1, fontSize = 12.sp)
+                                    }
+                                    OutlinedButton(
                                         onClick = {
                                             onBack()
                                             onOpenInitialSetup()
@@ -429,6 +449,42 @@ fun SettingsScreen(
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Text("Setup Wizard", maxLines = 1, fontSize = 12.sp)
+                                    }
+                                    if (showBootstrapDialog) {
+                                        var bootPass by remember { mutableStateOf("") }
+                                        var bootRec by remember { mutableStateOf("") }
+                                        androidx.compose.material3.AlertDialog(
+                                            onDismissRequest = { showBootstrapDialog = false },
+                                            title = { Text("Sync Remote v2 Vault Bootstrap") },
+                                            text = {
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    OutlinedTextField(
+                                                        value = bootPass,
+                                                        onValueChange = { bootPass = it },
+                                                        label = { Text("Vault Passphrase") },
+                                                        singleLine = true
+                                                    )
+                                                    OutlinedTextField(
+                                                        value = bootRec,
+                                                        onValueChange = { bootRec = it },
+                                                        label = { Text("Recovery Key (optional, 53 chars)") },
+                                                        singleLine = true
+                                                    )
+                                                }
+                                            },
+                                            confirmButton = {
+                                                TextButton(
+                                                    onClick = {
+                                                        showBootstrapDialog = false
+                                                        onSyncRemoteBootstrap(bootPass, bootRec.ifBlank { null })
+                                                    },
+                                                    enabled = bootPass.isNotBlank() || bootRec.isNotBlank()
+                                                ) { Text("Sync") }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { showBootstrapDialog = false }) { Text("Cancel") }
+                                            }
+                                        )
                                     }
                                 }
                             }

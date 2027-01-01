@@ -1,5 +1,6 @@
 package ir.jklqw.vaultsync.core.sync
 
+import ir.jklqw.vaultsync.core.crypto.HybridPqCryptoEngine
 import ir.jklqw.vaultsync.core.crypto.KeyDomain
 import ir.jklqw.vaultsync.core.crypto.VaultCryptoEngine
 import ir.jklqw.vaultsync.core.crypto.ZeroKnowledgeCrypto
@@ -141,6 +142,9 @@ class DriveSyncEngine(
         val remoteManifestBlob = transport.getBlob(manifestBlobId)
         var remoteManifest: SyncManifest? = null
         var remoteManifestEtag: String? = null
+        val pqcEngine = crypto as? HybridPqCryptoEngine
+        val remoteEpochsObj = JSONObject()
+        var activeEpochId = pqcEngine?.currentActiveEpochId ?: HybridPqCryptoEngine.DEFAULT_EPOCH_ID
 
         if (remoteManifestBlob != null) {
             remoteManifestEtag = remoteManifestBlob.etag
@@ -149,7 +153,23 @@ class DriveSyncEngine(
                 JSONObject(String(remoteManifestBlob.data, StandardCharsets.UTF_8))
             )
             val json = crypto.decryptJsonEnvelope(KeyDomain.DRIVE_SYNC, env)
+            val epochs = json.optJSONObject("epochs")
+            if (pqcEngine != null && epochs != null) {
+                val eKeys = epochs.keys()
+                while (eKeys.hasNext()) {
+                    val ekId = eKeys.next()
+                    val wrappedObj = epochs.getJSONObject(ekId)
+                    remoteEpochsObj.put(ekId, wrappedObj)
+                    runCatching { pqcEngine.loadEpochFromModeAEnvelope(EncryptedEnvelope.fromJson(wrappedObj)) }
+                }
+                activeEpochId = json.optString("activeEpochId", activeEpochId)
+            }
             remoteManifest = SyncManifest.fromJson(json)
+        }
+        if (pqcEngine != null && !remoteEpochsObj.has(activeEpochId)) {
+            val epKey = pqcEngine.getEpochKey(activeEpochId)
+                ?: pqcEngine.randomBytes(32).also { pqcEngine.registerEpochKey(activeEpochId, it) }
+            remoteEpochsObj.put(activeEpochId, pqcEngine.wrapEpochKeyModeA(activeEpochId, epKey).toJson())
         }
 
         val localEnvelopes = db.getEnvelopesByNamespace(module.namespace)
@@ -171,6 +191,7 @@ class DriveSyncEngine(
             val remoteMeta = remoteEntries[recordId]
             val blobId = remoteMeta?.blobId
                 ?: crypto.deriveBlindBlobId(module.drivePrefix, recordId)
+            require(ZK_BLOB_ID_RE.matches(blobId)) { "Invalid Drive ZK blobId: $blobId" }
 
             if (localItem != null && remoteMeta == null) {
                 val (env, rec) = localItem
@@ -289,26 +310,32 @@ class DriveSyncEngine(
         if (merged.isNotEmpty() || remoteManifest != null) {
             val now = Instant.now().toString()
             val nextManifest = SyncManifest(
-                schemaVersion = 1,
+                schemaVersion = if (pqcEngine != null) 2 else 1,
                 vaultId = vaultId,
                 module = module.namespace,
                 updatedAt = now,
                 records = merged
             )
+            val manifestPayload = nextManifest.toJson().apply {
+                if (pqcEngine != null) {
+                    put("activeEpochId", activeEpochId)
+                    put("epochs", remoteEpochsObj)
+                }
+            }
             val manifestEnv = crypto.encryptJsonEnvelope(
                 domain = KeyDomain.DRIVE_SYNC,
                 namespace = "manifest",
                 id = "manifest",
-                payload = nextManifest.toJson(),
+                payload = manifestPayload,
                 updatedAt = now
             )
             val manifestBytes = manifestEnv.toJson().toString().toByteArray(StandardCharsets.UTF_8)
-            val manifestHash = ZeroKnowledgeCrypto.toHex(ZeroKnowledgeCrypto.sha256(manifestBytes))
+            val manifestHash = HybridPqCryptoEngine.sha256Hex(manifestBytes)
             transport.putBlob(
                 blobId = manifestBlobId,
                 data = manifestBytes,
                 descriptor = BlobUploadDescriptor(
-                    dataType = module.namespace,
+                    dataType = "manifest",
                     blobKind = BlobKind.MANIFEST,
                     ciphertextSha256 = manifestHash
                 ),
@@ -337,5 +364,12 @@ class DriveSyncEngine(
         val bRev = b.optInt("rev", 1)
         if (aRev != bRev) return aRev.compareTo(bRev)
         return a.optString("deviceId", "").compareTo(b.optString("deviceId", ""))
+    }
+
+    companion object {
+        /** Matches Drive Phase 2 strict ZK blob path regex (`ECOSYSTEM_PQC_SPEC.md` §10.2). */
+        val ZK_BLOB_ID_RE = Regex(
+            "^(cal|mem|sbd|gal|cnt|sms|call|bmk|ai)/(manifest|rec_[0-9a-f]{32}|chunk_[0-9a-f]{24}_[0-9]+)\\.enc$"
+        )
     }
 }

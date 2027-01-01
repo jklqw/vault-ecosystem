@@ -49,7 +49,7 @@ class SmsVaultManager(
                 val type = c.getInt(typeCol)
                 val ts = c.getLong(dateCol)
 
-                val isWireEncrypted = rawBody.startsWith("[ZK1:") && rawBody.endsWith("]")
+                val isWireEncrypted = (rawBody.startsWith("[ZK1:") || rawBody.startsWith("[ZK2:")) && rawBody.endsWith("]")
                 val decryptedBody = if (isWireEncrypted && peerSharedSecret.isNotBlank()) {
                     crypto.decryptSmsWirePayload(peerSharedSecret, rawBody) ?: rawBody
                 } else {
@@ -178,7 +178,7 @@ class SmsVaultManager(
             .apply {
                 if (attachment != null) {
                     put("attachmentType", attachment.type)
-                    put("attachmentPath", attachment.localPath)
+                    // Never leak device-local filesystem attachmentPath into synced encrypted envelopes.
                     put("attachmentLabel", attachment.label)
                     if (attachment.durationSec > 0) put("attachmentDurationSec", attachment.durationSec)
                     if (!attachment.previewBase64.isNullOrBlank()) put("attachmentPreviewBase64", attachment.previewBase64)

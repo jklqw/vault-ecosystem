@@ -40,6 +40,11 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+            excludes += "/META-INF/BCKEY.DSA"
+            excludes += "/META-INF/BCKEY.SF"
+            excludes += "/META-INF/BC2048KE.DSA"
+            excludes += "/META-INF/BC2048KE.SF"
         }
     }
 }
@@ -57,6 +62,7 @@ dependencies {
 
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80.2")
 
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")

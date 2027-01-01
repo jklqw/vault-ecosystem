@@ -51,6 +51,16 @@ interface MemoirPayloadMapper {
 }
 
 object DefaultMemoirPayloadMapper : MemoirPayloadMapper {
+    private val FA_TO_EN_MOOD = mapOf(
+        "آرام" to "peaceful",
+        "متفکر" to "reflective",
+        "شکرگزار" to "grateful",
+        "غمگین" to "melancholy",
+        "پرتلاطم" to "turbulent",
+        "متمرکز" to "focused"
+    )
+    private val EN_MOODS = setOf("peaceful", "reflective", "grateful", "melancholy", "turbulent", "focused")
+
     override fun toPayloadJson(
         entryId: String,
         dayKey: String,
@@ -60,28 +70,45 @@ object DefaultMemoirPayloadMapper : MemoirPayloadMapper {
         nowIso: String,
         deviceId: String,
         rev: Int
-    ): JSONObject = JSONObject()
-        .put("id", entryId)
-        .put("entryId", entryId)
-        .put("dayKey", dayKey)
-        .put("titlePreview", title.trim())
-        .put("excerpt", body.trim().take(160))
-        .put("body", body.trim())
-        .put("mood", mood)
-        .put("createdAt", nowIso)
-        .put("updatedAt", nowIso)
-        .put("deletedAt", JSONObject.NULL)
-        .put("rev", rev)
-        .put("deviceId", deviceId)
+    ): JSONObject {
+        val canonicalMood = FA_TO_EN_MOOD[mood] ?: mood.lowercase().takeIf { it in EN_MOODS } ?: "peaceful"
+        val entryDate = if (dayKey.length == 10) "${dayKey}T00:00:00.000Z" else nowIso
+        return JSONObject()
+            .put("id", entryId)
+            .put("dayKey", dayKey)
+            .put("entryDate", entryDate)
+            .put("title", title.trim())
+            .put("bodyMarkdown", body.trim())
+            .put("mood", canonicalMood)
+            .put("tags", org.json.JSONArray())
+            .put("isPinned", false)
+            .put("isTimeCapsule", false)
+            .put("unlockAt", JSONObject.NULL)
+            .put("attachmentIds", org.json.JSONArray())
+            .put("schemaVersion", 2)
+            .put("createdAt", nowIso)
+            .put("updatedAt", nowIso)
+            .put("deletedAt", JSONObject.NULL)
+            .put("rev", rev)
+            .put("deviceId", deviceId)
+    }
 
     override fun fromPayloadJson(obj: JSONObject): MemoirEntry? {
         if (!obj.isNull("deletedAt") && obj.optString("deletedAt").isNotEmpty()) return null
+        val id = obj.optString("id").ifBlank { obj.getString("entryId") }
+        val dayKey = obj.optString("dayKey").ifBlank { obj.optString("date", "") }
+        val title = obj.optString("title").ifBlank { obj.optString("titlePreview", "") }
+        val body = obj.optString("bodyMarkdown").ifBlank {
+            obj.optString("body").ifBlank { obj.optString("content", obj.optString("excerpt", "")) }
+        }
+        val rawMood = obj.optString("mood", "peaceful")
+        val canonicalMood = FA_TO_EN_MOOD[rawMood] ?: rawMood
         return MemoirEntry(
-            entryId = obj.optString("entryId", obj.getString("id")),
-            dayKey = obj.optString("dayKey", obj.optString("date", "")),
-            titlePreview = obj.optString("titlePreview", obj.optString("title", "")),
-            body = obj.optString("body", obj.optString("content", obj.optString("excerpt", ""))),
-            mood = obj.optString("mood", "آرام"),
+            entryId = obj.optString("entryId", id),
+            dayKey = dayKey,
+            titlePreview = title,
+            body = body,
+            mood = canonicalMood,
             updatedAt = obj.optString("updatedAt"),
             rev = obj.optInt("rev", 1)
         )
@@ -159,9 +186,13 @@ object DefaultSyncBoardPayloadMapper : SyncBoardPayloadMapper {
     ): SyncBoardDocument? {
         if (!obj.isNull("deletedAt") && obj.optString("deletedAt").isNotEmpty()) return null
         val kind = obj.optString("kind", "syncboard_doc")
-        if (kind == "drive_folder" || kind == "launcher_layout") return null
+        if (kind != "syncboard_doc") return null
         val type = runCatching {
-            SyncBoardDocType.valueOf(obj.optString("docType", "MARKDOWN"))
+            val raw = obj.optString("docType", "MARKDOWN").uppercase()
+            when (raw) {
+                "CODE", "WHITEBOARD" -> SyncBoardDocType.MARKDOWN
+                else -> SyncBoardDocType.valueOf(raw)
+            }
         }.getOrDefault(SyncBoardDocType.MARKDOWN)
         val content = obj.optString("content")
         val sizeBytes = obj.optLong("sizeBytes", 0L).let { s ->

@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
     private var pendingExportKind: String = "bootstrap"
     private var pendingExportDocId: String? = null
     private var pendingUploadFolderPath: String = "/"
+    private var pendingBootstrapImport: Boolean = false
     private lateinit var widgetHostManager: VaultAppWidgetManager
     private val hostedAndroidWidgetsState = mutableStateOf<List<HostedAndroidWidgetInfo>>(emptyList())
     private var pendingAppWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
@@ -135,7 +136,14 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            viewModel.importExternalFile(uri, pendingUploadFolderPath)
+            if (pendingBootstrapImport) {
+                pendingBootstrapImport = false
+                viewModel.importBootstrapFromUri(uri, "")
+            } else {
+                viewModel.importExternalFile(uri, pendingUploadFolderPath)
+            }
+        } else {
+            pendingBootstrapImport = false
         }
     }
 
@@ -287,6 +295,11 @@ class MainActivity : ComponentActivity() {
                             onSelectGalleryQuality = viewModel::setGalleryQuality,
                             onToggleAppBypass = viewModel::toggleFirewallAppBypass,
                             onExportBootstrap = { launchExport("bootstrap", "vaultsync-backup.zkcal.json") },
+                            onImportBootstrap = {
+                                pendingBootstrapImport = true
+                                documentPickerLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+                            },
+                            onSyncRemoteBootstrap = viewModel::syncRemoteVaultBootstrap,
                             onRequestPermissions = ::requestAllSyncPermissions,
                             onRequestDialerRole = { requestSystemRole(RoleManager.ROLE_DIALER) },
                             onRequestSmsRole = { requestSystemRole(RoleManager.ROLE_SMS) },

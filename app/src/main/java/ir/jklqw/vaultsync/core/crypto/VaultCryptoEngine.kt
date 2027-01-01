@@ -75,15 +75,15 @@ interface VaultCryptoEngine {
  */
 object VaultCryptoRegistry {
     @Volatile
-    var kdfProvider: MasterKdfProvider = Pbkdf2Sha256KdfProvider
+    var kdfProvider: MasterKdfProvider = Argon2idKdfProvider
 
     @Volatile
-    var engineFactory: () -> VaultCryptoEngine = { ZeroKnowledgeCrypto(kdfProvider) }
+    var engineFactory: () -> VaultCryptoEngine = { HybridPqCryptoEngine(kdfProvider) }
 
     fun createEngine(): VaultCryptoEngine = engineFactory()
 
     fun resetToDefault() {
-        kdfProvider = Pbkdf2Sha256KdfProvider
-        engineFactory = { ZeroKnowledgeCrypto(kdfProvider) }
+        kdfProvider = Argon2idKdfProvider
+        engineFactory = { HybridPqCryptoEngine(kdfProvider) }
     }
 }

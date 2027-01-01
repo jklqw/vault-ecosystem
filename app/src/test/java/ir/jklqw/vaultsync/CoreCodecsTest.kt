@@ -906,8 +906,8 @@ class CoreCodecsTest {
     @Test
     fun ecosystemIntegrationRegistriesAndEnvelopeMetadataSupportPluggableSwap() {
         val defaultEngine = VaultCryptoRegistry.createEngine()
-        assertEquals("PBKDF2-SHA256", defaultEngine.kdf.algorithm)
-        assertEquals(600_000, defaultEngine.kdf.iterations)
+        assertEquals("ARGON2ID", defaultEngine.kdf.algorithm)
+        assertEquals(3, defaultEngine.kdf.iterations)
         assertFalse(defaultEngine.isUnlocked)
         assertFalse(defaultEngine.createNewInstance().isUnlocked)
 

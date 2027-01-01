@@ -86,10 +86,45 @@ class BiometricPasskeyStore(context: Context) {
         }
     }
 
+    fun saveEncryptedSecret(secretKey: String, value: String): Boolean {
+        val clean = value.trim()
+        if (clean.isEmpty()) {
+            prefs.edit().remove("${secretKey}_ct").remove("${secretKey}_iv").apply()
+            return true
+        }
+        return try {
+            val key = getOrCreateKey()
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val encrypted = cipher.doFinal(clean.toByteArray(Charsets.UTF_8))
+            prefs.edit()
+                .putString("${secretKey}_ct", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString("${secretKey}_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .apply()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun readEncryptedSecret(secretKey: String): String {
+        val encB64 = prefs.getString("${secretKey}_ct", null) ?: return ""
+        val ivB64 = prefs.getString("${secretKey}_iv", null) ?: return ""
+        return try {
+            val key = getOrCreateKey()
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, Base64.decode(ivB64, Base64.NO_WRAP)))
+            String(cipher.doFinal(Base64.decode(encB64, Base64.NO_WRAP)), Charsets.UTF_8)
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     fun authenticateAndUnwrap(
         activityContext: Context,
         title: String = "Unlock VaultSync",
         subtitle: String = "Use Fingerprint, Face, or Device Passkey",
+        authBound: Boolean = false,
         onSuccess: (passphrase: String) -> Unit,
         onError: (String) -> Unit
     ) {
@@ -124,30 +159,90 @@ class BiometricPasskeyStore(context: Context) {
 
             val prompt = builder.build()
             val signal = CancellationSignal()
-            prompt.authenticate(
-                signal,
-                executor,
-                object : BiometricPrompt.AuthenticationCallback() {
-                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
-                        val pass = unwrapPassphrase()
-                        if (pass != null) onSuccess(pass)
-                        else onError("Keystore key invalidated. Please enter Master Passphrase once.")
-                    }
+            val callback = object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                    val authedCipher = result?.cryptoObject?.cipher
+                    val pass = if (authBound && authedCipher != null) {
+                        val encB64 = prefs.getString(KEY_CIPHER_AUTH, null)
+                        if (encB64 != null) {
+                            runCatching {
+                                String(authedCipher.doFinal(Base64.decode(encB64, Base64.NO_WRAP)), Charsets.UTF_8)
+                            }.getOrNull()
+                        } else unwrapPassphrase()
+                    } else unwrapPassphrase()
+                    if (pass != null) onSuccess(pass)
+                    else onError("Keystore key invalidated. Please enter Master Passphrase once.")
+                }
 
-                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
-                        val msg = errString?.toString().orEmpty()
-                        if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
-                            errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED &&
-                            msg.isNotBlank()
-                        ) {
-                            onError(msg)
-                        }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                    val msg = errString?.toString().orEmpty()
+                    if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
+                        errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED &&
+                        msg.isNotBlank()
+                    ) {
+                        onError(msg)
                     }
                 }
-            )
+            }
+            val authIvB64 = if (authBound) prefs.getString(KEY_IV_AUTH, null) else null
+            if (authBound && authIvB64 != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val cipher = runCatching {
+                    val key = getOrCreateAuthBoundKey()
+                    Cipher.getInstance(TRANSFORMATION).apply {
+                        init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, Base64.decode(authIvB64, Base64.NO_WRAP)))
+                    }
+                }.getOrNull()
+                if (cipher != null) {
+                    prompt.authenticate(BiometricPrompt.CryptoObject(cipher), signal, executor, callback)
+                    return
+                }
+            }
+            prompt.authenticate(signal, executor, callback)
         } catch (e: Exception) {
             onError("Biometric prompt failed: ${e.message}")
         }
+    }
+
+    fun saveAuthBoundPassphrase(passphrase: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val clean = passphrase.trim()
+        if (clean.length < 6) return false
+        return try {
+            val key = getOrCreateAuthBoundKey()
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val encrypted = cipher.doFinal(clean.toByteArray(Charsets.UTF_8))
+            prefs.edit()
+                .putString(KEY_CIPHER_AUTH, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString(KEY_IV_AUTH, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .apply()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun getOrCreateAuthBoundKey(): SecretKey {
+        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        (ks.getKey(KEY_ALIAS_AUTH, null) as? SecretKey)?.let { return it }
+        val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        val builder = KeyGenParameterSpec.Builder(
+            KEY_ALIAS_AUTH,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setRandomizedEncryptionRequired(true)
+            .setUserAuthenticationRequired(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            builder.setUserAuthenticationParameters(
+                0,
+                KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
+            )
+        }
+        kg.init(builder.build())
+        return kg.generateKey()
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -171,9 +266,12 @@ class BiometricPasskeyStore(context: Context) {
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "vaultsync_biometric_passkey_v1"
+        private const val KEY_ALIAS_AUTH = "vaultsync_biometric_auth_bound_v2"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val PREFS_NAME = "zk_biometric_passkey_store"
         private const val KEY_CIPHER = "wrapped_cipher_v1"
         private const val KEY_IV = "wrapped_iv_v1"
+        private const val KEY_CIPHER_AUTH = "wrapped_cipher_auth_v2"
+        private const val KEY_IV_AUTH = "wrapped_iv_auth_v2"
     }
 }

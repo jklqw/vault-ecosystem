@@ -1,6 +1,7 @@
 package ir.jklqw.vaultsync.core.network
 
 import android.content.Context
+import ir.jklqw.vaultsync.core.crypto.BiometricPasskeyStore
 import ir.jklqw.vaultsync.core.model.GalleryQualityPreset
 
 data class AllowedServerConfig(
@@ -14,8 +15,11 @@ data class AllowedServerConfig(
     val allowedIps: Set<String> = setOf("127.0.0.1"),
     val spkiSha256Pins: Set<String> = emptySet(),
     val serverPublicKeyBase64: String = "",
+    val serverSignPublicKeyJson: String = "",
+    val serverKeyKid: String = "",
     val strictSignatureCheck: Boolean = false,
     val authToken: String = "",
+    val authBoundBiometric: Boolean = false,
     val firewallModeAllApps: Boolean = false,
     val firewallBypassPackages: Set<String> = emptySet(),
     val galleryQuality: GalleryQualityPreset = GalleryQualityPreset.HIGH,
@@ -46,6 +50,7 @@ class ServerConfigStore(context: Context) {
         "zk_server_policy",
         Context.MODE_PRIVATE
     )
+    private val secretStore = BiometricPasskeyStore(context.applicationContext)
 
     fun load(): AllowedServerConfig {
         val hosts = prefs.getString("allowed_hosts", "drive.jklqw.local,ai.jklqw.local")
@@ -60,6 +65,17 @@ class ServerConfigStore(context: Context) {
             GalleryQualityPreset.valueOf(prefs.getString("gallery_quality", "HIGH") ?: "HIGH")
         }.getOrDefault(GalleryQualityPreset.HIGH)
 
+        val legacyPlainToken = prefs.getString("auth_token", "").orEmpty()
+        val encryptedToken = secretStore.readEncryptedSecret("drive_auth_token")
+        val resolvedToken = if (encryptedToken.isNotBlank()) {
+            encryptedToken
+        } else if (legacyPlainToken.isNotBlank()) {
+            if (secretStore.saveEncryptedSecret("drive_auth_token", legacyPlainToken)) {
+                prefs.edit().remove("auth_token").apply()
+            }
+            legacyPlainToken
+        } else ""
+
         return AllowedServerConfig(
             useLocalMockDrive = prefs.getBoolean("use_local_mock", true),
             driveBaseUrl = prefs.getString("drive_base_url", "https://drive.jklqw.local:8443").orEmpty(),
@@ -71,8 +87,11 @@ class ServerConfigStore(context: Context) {
             allowedIps = ips,
             spkiSha256Pins = pins,
             serverPublicKeyBase64 = prefs.getString("server_pubkey_b64", "").orEmpty(),
+            serverSignPublicKeyJson = prefs.getString("server_sign_pubkey_json", "").orEmpty(),
+            serverKeyKid = prefs.getString("server_key_kid", "").orEmpty(),
             strictSignatureCheck = prefs.getBoolean("strict_sig", false),
-            authToken = prefs.getString("auth_token", "").orEmpty(),
+            authToken = resolvedToken,
+            authBoundBiometric = prefs.getBoolean("auth_bound_biometric", false),
             firewallModeAllApps = prefs.getBoolean("fw_all_apps", false),
             firewallBypassPackages = bypassPkgs,
             galleryQuality = quality,
@@ -101,7 +120,10 @@ class ServerConfigStore(context: Context) {
     }
 
     fun save(config: AllowedServerConfig) {
+        // Store authToken encrypted in AndroidKeyStore; remove legacy plaintext pref.
+        secretStore.saveEncryptedSecret("drive_auth_token", config.authToken.trim())
         prefs.edit()
+            .remove("auth_token")
             .putBoolean("use_local_mock", config.useLocalMockDrive)
             .putString("drive_base_url", config.driveBaseUrl.trim().trimEnd('/'))
             .putBoolean("use_local_mock_ai", config.useLocalMockAi)
@@ -112,8 +134,10 @@ class ServerConfigStore(context: Context) {
             .putString("allowed_ips", config.allowedIps.joinToString(","))
             .putString("spki_pins", config.spkiSha256Pins.joinToString(","))
             .putString("server_pubkey_b64", config.serverPublicKeyBase64.trim())
+            .putString("server_sign_pubkey_json", config.serverSignPublicKeyJson.trim())
+            .putString("server_key_kid", config.serverKeyKid.trim())
             .putBoolean("strict_sig", config.strictSignatureCheck)
-            .putString("auth_token", config.authToken.trim())
+            .putBoolean("auth_bound_biometric", config.authBoundBiometric)
             .putBoolean("fw_all_apps", config.firewallModeAllApps)
             .putString("fw_bypass_pkgs", config.firewallBypassPackages.joinToString(","))
             .putString("gallery_quality", config.galleryQuality.name)

@@ -163,7 +163,12 @@ class AiChatVaultManager(
 
     private fun persistThread(thread: AiChatThread, deletedAt: String?, deviceId: String) {
         val msgsArr = JSONArray()
-        thread.messages.forEach { msgsArr.put(it.toJson()) }
+        // Strip local filesystem attachmentPath before encrypting/syncing to Drive.
+        thread.messages.forEach { msg ->
+            val obj = msg.toJson()
+            obj.remove("attachmentPath")
+            msgsArr.put(obj)
+        }
         val payload = JSONObject()
             .put("id", thread.id)
             .put("kind", "ai_chat_thread")
