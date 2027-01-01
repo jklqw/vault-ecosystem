@@ -4,6 +4,7 @@ import { loadEnv } from "../config/env.js";
 import {
   InMemoryReplayGuard,
   computeHookSignature,
+  createDatabaseStrataHookHandler,
   strataHooksRoutes,
   type StrataHookHandler,
 } from "./strata-hooks.js";
@@ -236,5 +237,45 @@ describe("strataHooksRoutes (H018 — Contract A.3 security)", () => {
     expect(calls).toBe(2);
 
     await app.close();
+  });
+
+  it("wires createDatabaseStrataHookHandler to update sandbox state and record audit events", async () => {
+    const update = vi.fn(async () => ({}));
+    const createAudit = vi.fn(async () => ({}));
+    const handler = createDatabaseStrataHookHandler({
+      sandboxRecord: {
+        findFirst: vi.fn(async () => ({ id: "rec_123" })),
+        update,
+      },
+      auditEvent: {
+        create: createAudit,
+      },
+    });
+
+    await handler.onPreStart({ ...basePayload, event: "pre_start", delivery_id: "dlv_db_1" });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "rec_123" },
+        data: expect.objectContaining({ state: "starting" }),
+      }),
+    );
+    expect(createAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: "strata.hook.pre_start", outcome: "success" }),
+      }),
+    );
+
+    await handler.onPostStop({ ...basePayload, event: "post_stop", delivery_id: "dlv_db_2" });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "rec_123" },
+        data: expect.objectContaining({ state: "stopped" }),
+      }),
+    );
+    expect(createAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: "strata.hook.post_stop", outcome: "success" }),
+      }),
+    );
   });
 });

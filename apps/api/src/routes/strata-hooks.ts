@@ -25,6 +25,70 @@ export interface StrataHookHandler {
   onPostStop(payload: StrataHookPayload): Promise<void>;
 }
 
+export function createDatabaseStrataHookHandler(prisma: {
+  sandboxRecord: {
+    findFirst: (args: {
+      where: { strataSandboxId: string; ownerId: string; deletedAt: null };
+    }) => Promise<{ id: string } | null>;
+    update: (args: {
+      where: { id: string };
+      data: { lastActivityAt?: Date; state?: string };
+    }) => Promise<unknown>;
+  };
+  auditEvent: {
+    create: (args: {
+      data: {
+        action: string;
+        outcome: string;
+        userId?: string | null;
+        metadata?: Record<string, unknown>;
+      };
+    }) => Promise<unknown>;
+  };
+}): StrataHookHandler {
+  async function recordHook(payload: StrataHookPayload, nextState?: string): Promise<void> {
+    const now = new Date();
+    const record = await prisma.sandboxRecord.findFirst({
+      where: {
+        strataSandboxId: payload.sandbox_id,
+        ownerId: payload.owner_id,
+        deletedAt: null,
+      },
+    });
+    if (record) {
+      await prisma.sandboxRecord.update({
+        where: { id: record.id },
+        data: {
+          lastActivityAt: now,
+          ...(nextState ? { state: nextState } : {}),
+        },
+      });
+    }
+    await prisma.auditEvent.create({
+      data: {
+        action: `strata.hook.${payload.event}`,
+        outcome: "success",
+        userId: payload.owner_id,
+        metadata: {
+          sandboxId: payload.sandbox_id,
+          sandboxRecordId: record?.id ?? null,
+          attempt: payload.attempt,
+          ...(payload.delivery_id ? { deliveryId: payload.delivery_id } : {}),
+        },
+      },
+    });
+  }
+
+  return {
+    async onPreStart(payload) {
+      await recordHook(payload, "starting");
+    },
+    async onPostStop(payload) {
+      await recordHook(payload, "stopped");
+    },
+  };
+}
+
 /**
  * Convenience adapter connecting A.3 `pre_start` / `post_stop` hooks to
  * `sync-worker`'s `hydrateSandboxHome` and `flushSandboxHome` (H028).
@@ -188,7 +252,12 @@ export async function strataHooksRoutes(
   opts: StrataHooksRouteOptions = {},
 ): Promise<void> {
   const secret = opts.secret ?? app.env.STRATA_HOOK_SECRET;
-  const handler = opts.handler ?? app.strataHookHandler ?? noopHandler;
+  const handler =
+    opts.handler ??
+    app.strataHookHandler ??
+    (app.hasDecorator("prisma") && app.prisma
+      ? createDatabaseStrataHookHandler(app.prisma as unknown as Parameters<typeof createDatabaseStrataHookHandler>[0])
+      : noopHandler);
   const replayGuard =
     opts.replayGuard ??
     (app.hasDecorator("redis") && app.redis

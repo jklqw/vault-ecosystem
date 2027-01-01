@@ -6,10 +6,20 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
 import { loadEnv } from "../config/env.js";
+import { computeSyncSignature } from "./internal-users.js";
 
 const SERVICE_TOKEN = "hearth-drive-sync-token-99887766";
 
-describe("Unified Hearth <-> Drive account sync", () => {
+function signedHeaders(rawBody: string, ts: string = new Date().toISOString()) {
+  return {
+    authorization: `Bearer ${SERVICE_TOKEN}`,
+    "content-type": "application/json",
+    "x-sync-timestamp": ts,
+    "x-sync-signature": computeSyncSignature(SERVICE_TOKEN, ts, Buffer.from(rawBody, "utf8")),
+  };
+}
+
+describe("Unified Hearth <-> Drive passwordless HMAC account sync", () => {
   let prisma: PrismaClient;
   let redis: Redis;
   let app: FastifyInstance;
@@ -63,54 +73,108 @@ describe("Unified Hearth <-> Drive account sync", () => {
     redis.disconnect();
   });
 
-  it("syncs Drive -> Hearth on /internal/users/sync (fail-closed) and Hearth -> Drive on register/login", async () => {
+  it("enforces Bearer + HMAC signature on /internal/users/sync and omits passwords outbound", async () => {
     const email1 = `sync-d2h-${randomUUID().slice(0, 8)}@platform.local`;
     createdEmails.push(email1.toLowerCase());
-
-    // Fail-closed auth
-    const noAuth = await app.inject({
-      method: "POST",
-      url: "/internal/users/sync",
-      payload: { email: email1, displayName: "D2H User", password: "Str0ng!Password123" },
+    const validRaw = JSON.stringify({
+      event: "account.upsert",
+      email: email1,
+      displayName: "D2H User",
+      isActive: true,
+      driveUserId: "drv-uuid-1",
     });
-    expect(noAuth.statusCode).toBe(401);
 
-    const badAuth = await app.inject({
-      method: "POST",
-      url: "/internal/users/sync",
-      headers: { authorization: "Bearer wrong" },
-      payload: { email: email1, displayName: "D2H User", password: "Str0ng!Password123" },
+    // Fail-closed auth checks
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/internal/users/sync",
+          headers: { "content-type": "application/json" },
+          payload: validRaw,
+        })
+      ).statusCode,
+    ).toBe(401);
+
+    // Bearer without HMAC headers -> 401
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/internal/users/sync",
+          headers: { authorization: `Bearer ${SERVICE_TOKEN}`, "content-type": "application/json" },
+          payload: validRaw,
+        })
+      ).statusCode,
+    ).toBe(401);
+
+    // Bad HMAC signature -> 401
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/internal/users/sync",
+          headers: {
+            ...signedHeaders(validRaw),
+            "x-sync-signature": `sha256=${"0".repeat(64)}`,
+          },
+          payload: validRaw,
+        })
+      ).statusCode,
+    ).toBe(401);
+
+    // Stale timestamp (> 300s) -> 401
+    const staleTs = new Date(Date.now() - 600_000).toISOString();
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/internal/users/sync",
+          headers: signedHeaders(validRaw, staleTs),
+          payload: validRaw,
+        })
+      ).statusCode,
+    ).toBe(401);
+
+    // Rejects legacy password field via strict schema -> 400
+    const withPassword = JSON.stringify({
+      event: "account.upsert",
+      email: email1,
+      displayName: "D2H User",
+      password: "Str0ng!Password123",
     });
-    expect(badAuth.statusCode).toBe(401);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/internal/users/sync",
+          headers: signedHeaders(withPassword),
+          payload: withPassword,
+        })
+      ).statusCode,
+    ).toBe(400);
 
-    // Valid token creates user with default start entitlement
+    // Valid signed passwordless upsert creates user with random unusable Argon2id hash
     const created = await app.inject({
       method: "POST",
       url: "/internal/users/sync",
-      headers: { authorization: `Bearer ${SERVICE_TOKEN}` },
-      payload: { email: email1, displayName: "D2H User", password: "Str0ng!Password123" },
+      headers: signedHeaders(validRaw),
+      payload: validRaw,
     });
     expect(created.statusCode).toBe(201);
     expect(created.json().created).toBe(true);
+    expect(created.json().status).toBe("active");
 
-    // Synced user can immediately log into Hearth (which syncs back to Drive)
-    const login = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/login",
-      payload: { email: email1, password: "Str0ng!Password123" },
-    });
-    expect(login.statusCode).toBe(200);
-    expect(driveSyncCalls.some((c) => c.auth === `Bearer ${SERVICE_TOKEN}` && c.body.email === email1)).toBe(true);
+    const dbUser = await prisma.user.findUnique({ where: { emailNorm: email1.toLowerCase() } });
+    expect(dbUser?.passwordHash.startsWith("$argon2id$")).toBe(true);
 
-    // Audit metadata never leaks password or service token
+    // Audit metadata never leaks service token
     const auditRows = await prisma.auditEvent.findMany({
       where: { userId: created.json().id as string },
     });
-    const serializedAudit = JSON.stringify(auditRows);
-    expect(serializedAudit).not.toContain("Str0ng!Password123");
-    expect(serializedAudit).not.toContain(SERVICE_TOKEN);
+    expect(JSON.stringify(auditRows)).not.toContain(SERVICE_TOKEN);
 
-    // Registering on Hearth automatically syncs to Drive
+    // Registering on Hearth sends passwordless { email, full_name, is_active } to Drive
     const email2 = `sync-h2d-${randomUUID().slice(0, 8)}@platform.local`;
     createdEmails.push(email2.toLowerCase());
     const reg = await app.inject({
@@ -119,14 +183,15 @@ describe("Unified Hearth <-> Drive account sync", () => {
       payload: { email: email2, displayName: "H2D User", password: "Str0ng!Password456" },
     });
     expect(reg.statusCode).toBe(201);
-    expect(
-      driveSyncCalls.some(
-        (c) =>
-          c.auth === `Bearer ${SERVICE_TOKEN}` &&
-          c.body.email === email2 &&
-          c.body.full_name === "H2D User" &&
-          c.body.password === "Str0ng!Password456",
-      ),
-    ).toBe(true);
+    const matching = driveSyncCalls.find(
+      (c) => c.auth === `Bearer ${SERVICE_TOKEN}` && c.body.email === email2,
+    );
+    expect(matching).toBeDefined();
+    expect(matching?.body).toEqual({
+      email: email2,
+      full_name: "H2D User",
+      is_active: true,
+    });
+    expect("password" in (matching?.body ?? {})).toBe(false);
   });
 });

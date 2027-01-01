@@ -3,6 +3,8 @@ import { buildApp } from "./app.js";
 import { createPrismaClient } from "@ide/database";
 import { Redis } from "ioredis";
 
+import { createDatabaseStrataHookHandler } from "./routes/strata-hooks.js";
+
 async function main() {
   const env = loadEnv();
   const prisma = createPrismaClient(env.DATABASE_URL);
@@ -15,7 +17,10 @@ async function main() {
     console.error("redis error:", err.message);
   });
 
-  const app = await buildApp({ env, prisma, redis });
+  const strataHookHandler = createDatabaseStrataHookHandler(
+    prisma as unknown as Parameters<typeof createDatabaseStrataHookHandler>[0],
+  );
+  const app = await buildApp({ env, prisma, redis, strataHookHandler });
 
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, "shutting down");

@@ -127,6 +127,7 @@ export async function aggregateUserUsage(deps: {
   const driveFilesBytes = deps.driveFilesBytes ?? 0;
   const totalUsedBig = computeTotalUsedBytes({
     driveBytes: driveFilesBytes,
+    driveBlobsBytes,
     homeBytes,
     systemDiffBytes,
     checkpointsUniqueBytes,

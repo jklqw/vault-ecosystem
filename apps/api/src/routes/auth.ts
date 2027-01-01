@@ -98,7 +98,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       await syncAccountToDrive(app.env, request.log, {
         email: user.email,
         displayName: user.displayName,
-        password: body.password,
+        isActive: user.status === "ACTIVE",
       });
 
       return reply.status(201).send({
@@ -173,7 +173,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       await syncAccountToDrive(app.env, request.log, {
         email: user.email,
         displayName: user.displayName,
-        password: body.password,
+        isActive: user.status === "ACTIVE",
       });
 
       return AuthSessionSchema.parse({

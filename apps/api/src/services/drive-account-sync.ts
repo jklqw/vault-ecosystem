@@ -2,17 +2,18 @@ import type { FastifyBaseLogger } from "fastify";
 import type { AppEnv } from "../config/env.js";
 
 /**
- * Best-effort Hearth -> Drive account sync helper so both apps share one
- * unified identity (same email, display name, and password).
+ * Best-effort Hearth -> Drive passwordless account sync helper so both apps
+ * share one unified identity (email, display name, active status).
  *
  * Security invariants:
- * - Never logs passwords, tokens, or authorization headers.
+ * - Never forwards plaintext passwords to Drive (Phase 2 extra="forbid" contract).
+ * - Never logs tokens or authorization headers.
  * - Bounded 3s timeout; never blocks or fails Hearth register/login if Drive is offline.
  */
 export async function syncAccountToDrive(
   env: Pick<AppEnv, "DRIVE_API_URL" | "DRIVE_SERVICE_TOKEN">,
   logger: Pick<FastifyBaseLogger, "warn">,
-  input: { email: string; displayName: string; password?: string | undefined },
+  input: { email: string; displayName: string; isActive?: boolean | undefined },
 ): Promise<boolean> {
   const baseUrl = env.DRIVE_API_URL?.replace(/\/+$/, "");
   const token = env.DRIVE_SERVICE_TOKEN?.trim();
@@ -30,7 +31,7 @@ export async function syncAccountToDrive(
       body: JSON.stringify({
         email: input.email,
         full_name: input.displayName,
-        ...(input.password ? { password: input.password } : {}),
+        is_active: input.isActive ?? true,
       }),
       signal: AbortSignal.timeout(3_000),
     });

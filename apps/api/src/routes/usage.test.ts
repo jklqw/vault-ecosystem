@@ -123,9 +123,9 @@ describe("usageRoutes (H023)", () => {
     const body = res.json();
     expect(body.degraded).toBe(false);
     expect(body.storage.sharedBaseBytes).toBe(9_000_000_000);
-    expect(body.storage.totalUsedBytes).toBe(600);
+    expect(body.storage.totalUsedBytes).toBe(750);
     expect(body.storage.driveBlobsBytes).toBe(150);
-    expect(body.quota).toEqual({ state: "ok", pct: 60, softBlocked: false });
+    expect(body.quota).toEqual({ state: "ok", pct: 75, softBlocked: false });
 
     const sbxUsage = await ctx.app.inject({ method: "GET", url: "/api/v1/sandboxes/rec_1/usage" });
     expect(sbxUsage.statusCode).toBe(200);

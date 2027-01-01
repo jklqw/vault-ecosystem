@@ -1,6 +1,26 @@
 // Idempotent seed: ensures the 4 canonical Hearth plans (Start, Plus, Pro, Max)
 // and the local demonstration user (with default Start entitlement) exist.
+import { randomBytes } from "node:crypto";
+import { createRequire } from "node:module";
 import { PrismaClient } from "@prisma/client";
+
+const require = createRequire(import.meta.url);
+const argon2 = require("../../../apps/api/node_modules/argon2") as {
+  argon2id: number;
+  hash: (
+    plain: string,
+    opts: { type: number; memoryCost: number; timeCost: number; parallelism: number },
+  ) => Promise<string>;
+};
+
+async function hashSeedPassword(password: string): Promise<string> {
+  return argon2.hash(password, {
+    type: argon2.argon2id,
+    memoryCost: 65536,
+    timeCost: 3,
+    parallelism: 1,
+  });
+}
 
 const GIB = 1024n * 1024n * 1024n;
 
@@ -83,16 +103,18 @@ async function main() {
 
   const email = "demo@webide.local";
   const emailNorm = email.toLowerCase();
-  // Placeholder hash — real users register through the API which hashes
-  // passwords with Argon2id. This demo account cannot log in until its
-  // password is set via the register flow with the same email.
+  // Generate a valid Argon2id hash (never store placeholder "!locked").
+  // Uses HEARTH_DEMO_PASSWORD when provided for local dev, otherwise random 48B entropy.
+  const demoPasswordHash = await hashSeedPassword(
+    process.env.HEARTH_DEMO_PASSWORD?.trim() || randomBytes(48).toString("base64url"),
+  );
   const demoUser = await prisma.user.upsert({
     where: { emailNorm },
     update: {},
     create: {
       email,
       emailNorm,
-      passwordHash: "!locked",
+      passwordHash: demoPasswordHash,
       displayName: "Demo User",
     },
   });
@@ -113,13 +135,16 @@ async function main() {
   const ownerEmailRaw = process.env.HEARTH_OWNER_EMAIL?.trim() ?? "";
   if (ownerEmailRaw) {
     const ownerEmailNorm = ownerEmailRaw.toLowerCase();
+    const ownerPasswordHash = await hashSeedPassword(
+      process.env.HEARTH_OWNER_PASSWORD?.trim() || randomBytes(48).toString("base64url"),
+    );
     const ownerUser = await prisma.user.upsert({
       where: { emailNorm: ownerEmailNorm },
       update: { role: "OWNER" },
       create: {
         email: ownerEmailRaw,
         emailNorm: ownerEmailNorm,
-        passwordHash: "!locked",
+        passwordHash: ownerPasswordHash,
         displayName: "Platform Owner",
         role: "OWNER",
       },

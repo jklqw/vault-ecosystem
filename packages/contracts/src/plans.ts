@@ -54,6 +54,8 @@ export interface QuotaLadderResult {
 
 export interface StorageUsageBreakdown {
   driveBytes: number | bigint;
+  /** Encrypted Drive ZK / sandbox blob bytes (billable when provided). */
+  driveBlobsBytes?: number | bigint | undefined;
   homeBytes: number | bigint;
   systemDiffBytes: number | bigint;
   checkpointsUniqueBytes: number | bigint;
@@ -263,12 +265,13 @@ export function evaluateQuotaLadder(
 }
 
 /**
- * Total Used = Drive files + sandbox_home + system_diff + checkpoints_unique.
+ * Total Used = Drive files + Drive blobs + sandbox_home + system_diff + checkpoints_unique.
  * `sharedBaseBytes` is informational only and NEVER billed.
  */
 export function computeTotalUsedBytes(usage: StorageUsageBreakdown): bigint {
   return (
     toNonNegativeBigInt(usage.driveBytes, "driveBytes") +
+    toNonNegativeBigInt(usage.driveBlobsBytes ?? 0n, "driveBlobsBytes") +
     toNonNegativeBigInt(usage.homeBytes, "homeBytes") +
     toNonNegativeBigInt(usage.systemDiffBytes, "systemDiffBytes") +
     toNonNegativeBigInt(usage.checkpointsUniqueBytes, "checkpointsUniqueBytes")

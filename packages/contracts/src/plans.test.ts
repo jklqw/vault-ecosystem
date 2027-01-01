@@ -142,15 +142,16 @@ describe("evaluateQuotaLadder", () => {
 });
 
 describe("computeTotalUsedBytes", () => {
-  it("sums billable buckets and explicitly excludes sharedBaseBytes", () => {
+  it("sums billable buckets including driveBlobsBytes and explicitly excludes sharedBaseBytes", () => {
     const total = computeTotalUsedBytes({
       driveBytes: 100n,
+      driveBlobsBytes: 25n,
       homeBytes: 250n,
       systemDiffBytes: 50n,
       checkpointsUniqueBytes: 75n,
       sharedBaseBytes: 9_000_000_000n,
     });
-    expect(total).toBe(475n);
+    expect(total).toBe(500n);
   });
 });
 
