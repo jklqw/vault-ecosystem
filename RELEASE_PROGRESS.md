@@ -20,10 +20,11 @@
   - Verification: `./shared/scripts/verify-ecosystem-e2e.sh` → **exit 0** (Python `6/6`, TS `6/6`, Kotlin JVM `PqcKatTest` `BUILD SUCCESSFUL`, Go `STRB v3` + `verify-crypto-vectors.py` OK, live Drive E2E + `34/34` hybrid signatures + `If-Match 412` + `X-Ciphertext-SHA256 422` + Python cross-decrypt OK, **`0` `.wasm` files** across all 4 web bundles); relocated KAT tests verified in `server/calendar-vault` (`3/3`), `server/memoir/packages/crypto` (`3/3`), and `server/drive/backend/tests/test_zk_pqc_api.py` (`4/4`).
   - Notes: All 9 original repos in `/home/vbnm/Projects/SUPER/` remain completely untouched. Temporary/junk files (`replay_pid1634663.log`, `MEMOIR/package-lock.json`, `node_modules/`, `dist/`, `.venv/`, `build/`, `.gradle/`, `local.properties`) were excluded. Pre-existing uncommitted edits in `SUPER/Drive` and `SUPER/hearth` remain preserved in `SUPER/`. `@jklqw/ecosystem-pqc` relative `file:` paths remained valid under `server/`. `android/vault-sync-android/local.properties` recreated pointing to `$HOME/Android/Sdk` (gitignored).
 
-- [ ] **Phase 9** — Unified `server/deploy/` Stack (Docker Compose, Nginx, Keygen, Migrations) & Live Infra Gate
-  - Commit SHA: _pending_
-  - Verification: _pending_
-  - Notes: _none yet_
+- [x] **Phase 9** — Unified `server/deploy/` Stack (Docker Compose, Nginx, Keygen, Migrations) & Live Infra Gate
+  - Status: `[x] COMPLETED` (static/compose/keygen gates green; live Postgres/Redis/Docker container checks deferred — daemon unavailable in this sandbox)
+  - Commit SHA: `vault-ecosystem` `42a93bd84d7892430cb5b01edd918f8030fe26d3` (`server/deploy/` + `server/.dockerignore`)
+  - Verification: `bash -n` on all 3 scripts OK; `init-production-secrets.sh` dry-run wrote mode `600` with valid 32B unpadded b64url `Ed25519`/`ML-DSA-87` seeds + `PUBLIC_KEY_BUNDLE_JSON` (`ed25519=32B`, `mlDsa87=2592B`, 16-hex `kid`), temp file removed; `docker compose --env-file server/deploy/.env.example -f server/deploy/docker-compose.yml config --quiet` passed (default & `pqc-sidecar` profiles); Nginx `default.conf` (23 blocks) & `spa-static.conf` (4 blocks) balanced with TLS 1.3, `32M`, `/ws/boards`, `X-Requested-With`, exposed PQC CORS headers, blocked internal routes (`403`), and strict `script-src 'self'` CSP; `init-databases.sql` verified (4 DBs).
+  - Notes: Docker daemon, `postgres`, `redis-server`, and `nginx` binary are not installed/running locally, so live container specs (`hearth` `internal-users.test.ts` & `phase-h3-sync.test.ts`, `memoir` `health.controller.spec.ts`, Postgres Alembic `upgrade head`, and live `smoke-live-stack.sh`) are documented in `SUPER/reports/phase-9-report.md` to run on a Docker-enabled host. Zero `.env` or secret files exist in git.
 
 - [ ] **Phase 10** — Android Production Release Hardening (`R8/ProGuard`, Signed APK, SPKI Pinning & Strict PQC Defaults)
   - Commit SHA: _pending_
